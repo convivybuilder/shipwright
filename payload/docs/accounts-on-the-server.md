@@ -82,11 +82,9 @@ Library's own App merges a knowledge pull request the same way, once its review 
 review also runs as `agents` on this shape, so it is steerable advice too; removing the Library's
 App from the merge ruleset's bypass list returns every knowledge merge to you.
 
-**The merge rule this shape relies on is not in this release.** It needs two rulesets on `main`,
-one that refuses every update except a pull request you merge, and the command that would print and
-check them, `github-gate --shape two`, is not built; `github-gate --shape` offers only `three` and
-`single` today. Until it ships, merge each pull request yourself from another device, through
-GitHub's own web page, rather than from a command this install prints. [What does not work
+**`github-gate --shape two` prints and checks this shape's two rulesets**, one that requires a pull
+request and the checks you name, and one that refuses every update to `main` except a pull request
+you merge. This shape's install does not yet run end to end, though: [What does not work
 yet](install-status.md) says more.
 
 ## The three-account install

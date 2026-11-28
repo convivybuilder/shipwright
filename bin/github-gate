@@ -1,14 +1,34 @@
 #!/usr/bin/env python3
-"""The merge gate GitHub holds: the approver App, its key, and the ruleset.
+"""The merge gate GitHub holds: the approver App, its key, and the rulesets.
 
-    bin/github-gate --print-app --org <name>
-    sudo bin/github-gate --place-key <file> --app-id <id>
-    sudo bin/github-gate --place-key <file> --app-id <id> --orient-read
-    sudo bin/github-gate --ruleset --org <name> [--exclude <repo>]...
-    sudo bin/github-gate --check --org <name> [--exclude <repo>]...
+    bin/github-gate --print-app --shape three --org <name>
+    sudo bin/github-gate --place-key <file> --app-id <id> --shape three
+    sudo bin/github-gate --place-key <file> --app-id <id> --shape two --orient-read
+    sudo bin/github-gate --record-owner --shape three
+    sudo bin/github-gate --ruleset --shape three --org <name> [--exclude <repo>]...
+    sudo bin/github-gate --check --shape three --org <name> [--exclude <repo>]...
+
+    bin/github-gate --ruleset --shape two --org <name> --require-check <check>...
+    bin/github-gate --check --shape two --org <name> \\
+        --repo <owner/name>... --require-check <check>...
 
     bin/github-gate --ruleset --shape single [--mode instruction] --require-check <check>... [--org <name>]
     GH_TOKEN=... bin/github-gate --check --shape single --mode instruction --repo <owner/name>... --require-check <check>...
+
+**Every shape now prints and checks a second ruleset beside its first: the
+merge ruleset.** It holds two rules, Restrict updates and Restrict creations,
+on `main`, and the one bypass actor the throwaway-repository rehearsal
+recorded: the operator's role (every organisation owner, under `--org`),
+bypassing only for a pull request. GitHub then refuses every update to
+`main` except a pull request merged by someone holding that role, and
+refuses creating a branch named `main`, so the agents' App can neither
+merge nor replace a deleted `main` by deleting and repushing it.
+On a repository a person owns the bypass actor is the repository
+administrator role instead, which `merge_ruleset()` already builds, though
+`--shape single` does not print or check it yet.
+
+**No shape defaults.** `--shape two|three|single` is required; a run that
+does not name one refuses.
 
 **A pull request merges to `main` only when the approver App has posted both
 review checks on its head.** The App's key is readable by root alone, so an
@@ -20,22 +40,41 @@ command says exactly what to create, and confirms afterwards by reading.
 **It never writes to GitHub.** The only things it changes are the key slot
 under `/opt/builder/etc`, and only when the operator hands it a key (the
 install never generates or fetches one), and, for the approver form of
-`--place-key`, the `approver_app_id` entry in `install.json` beside it.
+`--place-key`, the owner slot beside it and the `approver_app_id` and
+`approver_owner` entries in `install.json`.
 
 **A key is placed only after GitHub vouches for it.** `--place-key` signs a
 JWT with the offered key and reads the App back through `GET /app`. A key
 whose App id does not match, or whose App lacks a permission the gate needs,
 is refused and nothing is placed. A slot that already holds a key is refused
-too: replacing a credential is the operator's act, never the install's. Once
-the slots are written, the approver form also records the App id, a public
-value carried on every check-run response, as `approver_app_id` in
-`install.json`, when that file already exists, so an account that can read
-`install.json` but not the root-only key slot still knows which App to
-expect checks from. On a first install, where the key is placed before
-`install-privileged` has ever run and written `install.json`, that program
-records the id itself, read fresh from the same slot, the first time it
-runs. `--orient-read` writes no such key: its App has no part in the review
-gate.
+too: replacing a credential is the operator's act, never the install's. The
+approver form also reads the App's installations, and is refused the same
+way, placing nothing, unless the App is installed on exactly one account:
+the gate needs one account to know whose installation to expect its checks
+from, and the organisation Builder fetches its own repositories from, named
+by `install.json`'s own `org`, need not be that account. Once the slots are
+written, the approver form also records the App id, a public value carried
+on every check-run response, as `approver_app_id`, and the installation's
+account login as `approver_owner`, both in `install.json`, when that file
+already exists, so an account that can read `install.json` but not the
+root-only slots still knows which App to expect checks from and which
+account it is installed on. On a first install, where the key is placed
+before `install-privileged` has ever run and written `install.json`, that
+program records both itself, each read fresh from its own slot, the first
+time it runs; and an install whose key was placed before the owner slot
+existed has it read the App's installation from GitHub once, the first time
+it is rerun with both the key and the id placed but the owner slot still
+empty. `--orient-read` writes no such key: its App has no part in the
+review gate.
+
+**`--record-owner` makes that same read directly**, for a release update,
+which never reruns `install-privileged`: when the key and its App id are
+both placed but the owner slot is empty or missing, it fills the slot and,
+when `install.json` exists, `approver_owner` in it, and prints what it
+recorded. The owner slot already holding a value, or no key placed at all,
+is a no-op that prints as much and exits 0. The App installed on zero or on
+more than one account, the same refusal `--place-key` makes when the key is
+first placed, exits non-zero naming the problem and writes nothing.
 
 **`--orient-read` places the two-account shape's Orient read key** in its own
 slot, by the same vouching step. That shape has no approver App, and root's
@@ -55,6 +94,30 @@ Any field it cannot read fails its row, so a check that saw nothing never
 reads as a gate that holds.
 
 `--print-app` needs nothing. The other three read the key, so they need root.
+
+**`--shape two` is the two-account install's**, which has no approver App and
+no root-held key of the review gate's own: its one key, placed with
+`--orient-read`, only reads convivy-orient. Its `agents` account reaches
+GitHub as an App the operator creates, and that same App is what a repository
+must never add to the merge ruleset's bypass list. `--ruleset --shape two`
+prints the pull-request ruleset `--shape single` also builds (no approval,
+just a pull request and the named checks) beside the merge ruleset, both
+organisation-wide. `--check --shape two` reads both for each `--repo` named,
+with a metadata-only token it mints for that repository from the agents' own
+App key (~/.config/convivy/github-app), never a token from the environment,
+so the read is provably the agents' App's own. It adds two more rows: that this
+account's environment, shell profiles and ~/.netrc hold no GitHub token of
+the operator's (connect-github's own `--check` reads more sources, a gh
+login, git credential helpers and an SSH key among them), and that the agents'
+App is not installed on the organisation root fetches shipwright, library,
+convivy-orient and agent-platform from. Two rows the plan also names are not
+built here. The Library-App row, that the Library's App bypasses the
+knowledge repository's merge ruleset only for pull requests, needs
+agent-platform's `kb_merge.read_credential()` and the
+`library-app.json`/`library-app.pem` credential it reads, neither of which
+this repository carries. The operator-home row, that `agents` cannot read
+the operator's home, needs the operator's account name, which nothing
+persists where a process running as `agents`, with no root, could read it.
 
 **`--shape single` is the single-account install's**, which has no approver
 App, no key and no root. Its agents reach GitHub as an App the operator
@@ -79,8 +142,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import importlib.machinery
+import importlib.util
 import json
 import os
+import pathlib
 import re
 import secrets
 import stat
@@ -97,6 +163,14 @@ PROG = "github-gate"
 PREFIX = "/opt/builder"
 KEY_SLOT = "etc/approver-app.pem"
 ID_SLOT = "etc/approver-app-id"
+# The account the approver App is installed on, a public value (every
+# installation lists its own account), kept beside the id slot for the same
+# reason: the review launcher needs it to know whose installation to expect
+# the approver App's checks from, and that account need not be the one
+# `install.json`'s own `org` names (a published install's org is the one
+# Builder fetches its own repositories from, which can differ from the
+# approver App's installation account).
+OWNER_SLOT = "etc/approver-owner"
 # The two-account shape's read key for Orient's repository: placed with
 # `--place-key <file> --app-id <id> --orient-read`, read only by root's
 # `orient-deploy`, which mints a token from it to fetch Orient's `main`. That
@@ -114,6 +188,7 @@ NEEDED_SUFFIX = ".needed"
 # writes it; --orient-read's App has no part in the review gate.
 INSTALL_JSON = "install.json"
 APPROVER_APP_ID_KEY = "approver_app_id"
+APPROVER_OWNER_KEY = "approver_owner"
 
 API = "https://api.github.com"
 OPENSSL = "/usr/bin/openssl"
@@ -139,9 +214,20 @@ ORIENT_READ_PERMISSIONS = {
 MAIN = "refs/heads/main"
 DEFAULT_BRANCH = "~DEFAULT_BRANCH"
 BYPASS = [{"actor_type": "OrganizationAdmin", "bypass_mode": "exempt"}]
+# The merge ruleset's one bypass actor, read back the way BYPASS is: every
+# organisation owner, and only for a pull request. Printed with actor_id
+# None -- GitHub assigns it on import, as it already does for BYPASS's
+# OrganizationAdmin entry above.
+MERGE_BYPASS = [{"actor_type": "OrganizationAdmin", "bypass_mode": "pull_request"}]
+MERGE_NAME = "builder merge gate"
 
 # A PEM key is a few kilobytes. Anything larger was not one.
 MAX_KEY_BYTES = 16 * 1024
+
+# A GitHub login, organisation or user: install-privileged's own `ORG`
+# pattern, duplicated rather than imported, since install-privileged loads
+# this file as its own sibling and the reverse import would be circular.
+ORG = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?")
 
 # Owner of everything under the prefix. Tests, which do not run as root, set
 # these to their own ids.
@@ -151,6 +237,19 @@ ROOT_GID = 0
 
 class Refused(Exception):
     """Something the operator has to decide about. Never a stack trace."""
+
+
+def _load_sibling(module_name: str, filename: str):
+    """A command beside this one, loaded as a module rather than run, the
+    way bin/github-app-token and bin/install-privileged already load this
+    file. Resolved, so a link elsewhere on PATH still finds the directory
+    this file is actually in."""
+    here = pathlib.Path(__file__).resolve().parent
+    loader = importlib.machinery.SourceFileLoader(module_name, str(here / filename))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(module_name, loader))
+    sys.modules[module_name] = module
+    loader.exec_module(module)
+    return module
 
 
 @dataclass
@@ -356,6 +455,30 @@ def installation_for(gh: GitHub, jwt: str, org: str) -> dict:
     )
 
 
+def single_installation_login(gh: GitHub, jwt: str) -> str:
+    """The login of the one account the key's App is installed on, refused by
+    name, naming the count and the logins, unless there is exactly one: a
+    key installed on no account, or on more than one, leaves nobody able to
+    say which account the review launcher should expect it to post checks
+    from."""
+    installs = gh.pages("/app/installations", jwt)
+    if len(installs) != 1:
+        logins = ", ".join(sorted(
+            ((inst.get("account") or {}).get("login") or "?") for inst in installs
+        )) or "none"
+        raise Refused(
+            f"the App is installed on {len(installs)} account(s) ({logins}), and "
+            f"this needs exactly one to know whose installation to expect its "
+            f"checks from. Install it on exactly one account, on the App's "
+            f"settings page, Install App."
+        )
+    login = ((installs[0].get("account") or {}).get("login") or "")
+    if not ORG.fullmatch(login):
+        raise Refused(f"the App's installation account login {login!r} is not a "
+                      f"valid GitHub login.")
+    return login
+
+
 # The key slot.
 
 def slot_paths(prefix: str, orient_read: bool = False) -> tuple[str, str, str]:
@@ -435,10 +558,11 @@ def placed_key(prefix: str, orient_read: bool = False) -> tuple[str, str]:
                 f"no Orient read key is placed at {key_path}. Create an App that can only "
                 f"read Orient's repository (contents: read, metadata: read), install it on "
                 f"that repository alone, then run: sudo {PROG} --place-key <file> "
-                f"--app-id <id> --orient-read")
+                f"--app-id <id> --shape two --orient-read")
         raise Refused(
             f"no approver key is placed at {key_path}. Create the App "
-            f"({PROG} --print-app), then run: sudo {PROG} --place-key <file> --app-id <id>"
+            f"({PROG} --print-app --shape three --org <name>), then run: sudo {PROG} --place-key "
+            f"<file> --app-id <id> --shape three"
         )
     app_id_text = app_id.decode("ascii", "replace").strip()
     if not app_id_text.isdigit():
@@ -489,7 +613,10 @@ def place_key(gh: GitHub, prefix: str, source: str, app_id: str,
     """Move the operator's key into the slot once GitHub has vouched for it.
 
     With `orient_read`, the slot is the Orient read App's, and the App must
-    hold exactly `ORIENT_READ_PERMISSIONS`."""
+    hold exactly `ORIENT_READ_PERMISSIONS`. The approver form also reads the
+    App's installations and records the single account it is installed on,
+    refusing instead of placing anything when that account is not exactly
+    one."""
     if not app_id.isdigit():
         raise Refused(f"--app-id takes the App's numeric id, shown on its settings "
                       f"page as \"App ID\" (got {app_id!r}).")
@@ -528,6 +655,7 @@ def place_key(gh: GitHub, prefix: str, source: str, app_id: str,
     # nothing behind.
     trial = f"{key_path}.trial-{secrets.token_hex(8)}"
     write_root_file(trial, key)
+    owner = None
     try:
         jwt = app_jwt(trial, app_id)
         app = read_app(gh, jwt, app_id)
@@ -537,6 +665,8 @@ def place_key(gh: GitHub, prefix: str, source: str, app_id: str,
             lines = "\n".join(f"  {r.what}\n    fix: {r.fix}" for r in perms.failing)
             needs = "a read key needs" if orient_read else "the gate needs"
             raise Refused(f"the App does not hold exactly what {needs}:\n{lines}\nNothing was placed.")
+        if not orient_read:
+            owner = single_installation_login(gh, jwt)
         os.replace(trial, key_path)
     finally:
         if os.path.lexists(trial):
@@ -545,15 +675,20 @@ def place_key(gh: GitHub, prefix: str, source: str, app_id: str,
 
     changed = [f"placed the key for App {app_id} ({app.get('slug', '?')}) at {key_path}"]
     if not orient_read:
+        owner_path = os.path.join(prefix, OWNER_SLOT)
+        write_root_file(owner_path, f"{owner}\n".encode())
+        changed.append(f"recorded the App's installation account {owner!r} at {owner_path}")
         if install_json is None:
             changed.append(f"{os.path.join(prefix, INSTALL_JSON)} does not exist yet; "
                            f"install-privileged will record App {app_id} as "
-                           f"{APPROVER_APP_ID_KEY} in it on its next run")
+                           f"{APPROVER_APP_ID_KEY} and {owner!r} as {APPROVER_OWNER_KEY} "
+                           f"in it on its next run")
         else:
             install_json[APPROVER_APP_ID_KEY] = app_id
+            install_json[APPROVER_OWNER_KEY] = owner
             write_install_json(prefix, install_json)
-            changed.append(f"recorded App {app_id} as {APPROVER_APP_ID_KEY} in "
-                           f"{os.path.join(prefix, INSTALL_JSON)}")
+            changed.append(f"recorded App {app_id} as {APPROVER_APP_ID_KEY} and {owner!r} as "
+                           f"{APPROVER_OWNER_KEY} in {os.path.join(prefix, INSTALL_JSON)}")
     for path in (key_path, id_path):
         marker = path + NEEDED_SUFFIX
         if os.path.lexists(marker):
@@ -561,6 +696,48 @@ def place_key(gh: GitHub, prefix: str, source: str, app_id: str,
     # A move, so no second copy of the key outlives this command.
     os.unlink(source)
     changed.append(f"removed {source}")
+    return changed
+
+
+def record_owner_slot(gh: GitHub, prefix: str) -> str | None:
+    """Fill the owner slot from the placed approver key's single
+    installation, when the key and its App id are both placed but the slot
+    is empty or missing. Returns the login written, or None when nothing was
+    needed: the slot already holds a value, or no key is placed at all.
+    Raises Refused, writing nothing, when the key's App is installed on zero
+    or more than one account, or that account's login is invalid -- the same
+    refusal `place_key` itself makes when the key is first placed.
+
+    `backfill_approver_owner` (`install-privileged`) calls this directly, so
+    the two cannot read the slots or the installation differently."""
+    owner_path = os.path.join(prefix, OWNER_SLOT)
+    if read_slot(owner_path):
+        return None
+    _, key_path, id_path = slot_paths(prefix)
+    if not read_slot(key_path) or not read_slot(id_path):
+        return None
+    key_path, app_id = placed_key(prefix)
+    jwt = app_jwt(key_path, app_id)
+    owner = single_installation_login(gh, jwt)
+    write_root_file(owner_path, f"{owner}\n".encode())
+    return owner
+
+
+def record_owner(gh: GitHub, prefix: str) -> list[str] | None:
+    """`--record-owner`: `record_owner_slot`, and, when `install.json`
+    exists, `approver_owner` set in it too. Returns what changed, or None
+    when nothing was needed."""
+    owner = record_owner_slot(gh, prefix)
+    if owner is None:
+        return None
+    owner_path = os.path.join(prefix, OWNER_SLOT)
+    changed = [f"recorded the App's installation account {owner!r} at {owner_path}"]
+    install_json = read_install_json(prefix)
+    if install_json is not None:
+        install_json[APPROVER_OWNER_KEY] = owner
+        write_install_json(prefix, install_json)
+        changed.append(f"recorded {owner!r} as {APPROVER_OWNER_KEY} in "
+                       f"{os.path.join(prefix, INSTALL_JSON)}")
     return changed
 
 
@@ -590,6 +767,91 @@ def ruleset(app_id: int, excludes: list[str]) -> dict:
             {"actor_id": None, "actor_type": "OrganizationAdmin", "bypass_mode": "exempt"}
         ],
     }
+
+
+def merge_ruleset(org: str | None, excludes: list[str] | None = None) -> dict:
+    """The ruleset that lets only the operator merge into `main`: Restrict
+    updates, with no fetch-and-merge bypass, and Restrict creations, so the
+    agents' App can neither merge a pull request nor replace a deleted
+    `main` by deleting and repushing it. Its one bypass actor is the
+    operator's role, and only for a pull request: every owner of the
+    organisation, with `org`, or, on a repository a person owns, the
+    repository administrator role alone.
+
+    GitHub assigns the bypass actor's actor_id on import; printed as None,
+    the same way the review-gate ruleset's OrganizationAdmin entry already
+    is, above."""
+    conditions: dict = {"ref_name": {"include": [MAIN], "exclude": []}}
+    if org:
+        conditions["repository_name"] = {"include": ["~ALL"], "exclude": sorted(excludes or []),
+                                         "protected": False}
+    actor_type = "OrganizationAdmin" if org else "RepositoryRole"
+    return {
+        "name": MERGE_NAME,
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": conditions,
+        "rules": [
+            {"type": "update", "parameters": {"update_allows_fetch_and_merge": False}},
+            {"type": "creation"},
+        ],
+        "bypass_actors": [
+            {"actor_id": None, "actor_type": actor_type, "bypass_mode": "pull_request"}
+        ],
+    }
+
+
+def merge_problem(rs: dict, default_branch: str | None,
+                  read_as_agents_app: bool = False) -> str | None:
+    """Why this ruleset is not the merge gate, naming the field, or None.
+    Reads `conditions.ref_name` the same fail-closed way `gate_problem`
+    does, by `condition_matches`. `read_as_agents_app` says the token that
+    read `rs` is the agents' own App's, as `--check --shape two` runs it."""
+    if rs.get("enforcement") != "active":
+        return f"enforcement is {rs.get('enforcement')!r}, not 'active'"
+    conditions = rs.get("conditions")
+    ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
+    if not isinstance(ref_name, dict):
+        return f"conditions.ref_name is {ref_name!r}, which does not demonstrably name {MAIN}"
+    included = condition_matches(ref_name.get("include"), MAIN, default_branch=default_branch,
+                                 ref=True)
+    if included is not True:
+        return (f"conditions.ref_name.include is {ref_includes(rs)!r}, which does not "
+                f"demonstrably name {MAIN}")
+    excluded = condition_matches(ref_name.get("exclude"), MAIN, default_branch=default_branch,
+                                 ref=True)
+    if excluded is not False:
+        return f"conditions.ref_name.exclude is {ref_excludes(rs)!r}, which may name {MAIN}"
+    missing = {"update", "creation"} - rule_types(rs)
+    if missing:
+        return f"the rules do not include {', '.join(sorted(missing))}"
+    update_params = next((r.get("parameters") or {} for r in rs.get("rules") or []
+                          if isinstance(r, dict) and r.get("type") == "update"), {})
+    allows = update_params.get("update_allows_fetch_and_merge")
+    if allows is not False:
+        return f"update.update_allows_fetch_and_merge is {allows!r}, not False"
+    if "bypass_actors" not in rs:
+        # GitHub returns bypass_actors only to a token that can administer the
+        # repository. On the 2026-11-21 organisation check a GitHub App's own
+        # read of this ruleset carried none, and reported current_user_can_bypass
+        # "never". When the reader is the agents' own App, "never" is the
+        # guarantee this ruleset exists for. Any other reader's "never" says
+        # nothing about the agents' App, so it fails closed.
+        can = rs.get("current_user_can_bypass")
+        if read_as_agents_app and can == "never":
+            return None
+        if read_as_agents_app and can in ("always", "pull_requests_only"):
+            return (f"current_user_can_bypass is {can!r} for the agents' own App, so it can "
+                    f"bypass this ruleset")
+        return (f"GitHub returned no bypass_actors, and current_user_can_bypass is "
+                f"{rs.get('current_user_can_bypass')!r} for a token that is "
+                f"{'' if read_as_agents_app else 'not '}the agents' App's, so whether the "
+                f"agents' App can bypass it is unknown")
+    actors = [{"actor_type": a.get("actor_type"), "bypass_mode": a.get("bypass_mode")}
+              for a in rs.get("bypass_actors") or []]
+    if actors != MERGE_BYPASS:
+        return f"bypass_actors is {actors}, not exactly {MERGE_BYPASS}"
+    return None
 
 
 SINGLE_NAME = "builder single-account gate"
@@ -738,13 +1000,76 @@ def check_single(gh: GitHub, token: str, repos: list[str], checks: list[str]) ->
     return report
 
 
-def single_token() -> str:
+def agents_repo_token(gh: GitHub, jwt: str, full: str) -> str:
+    """A metadata-only installation token for `full`, minted from the agents'
+    own App's JWT, so a read made with it is that App's and no other."""
+    code, inst = gh.get(f"/repos/{full}/installation", jwt)
+    installation_id = inst.get("id") if code == 200 and isinstance(inst, dict) else None
+    if not isinstance(installation_id, int):
+        raise Refused(f"the agents' App is not installed on {full} (GitHub answered {code}: "
+                      f"{message(inst)})")
+    return gh.installation_token(jwt, installation_id)
+
+
+def check_two(gh: GitHub, token_for, repos: list[str], checks: list[str]) -> Report:
+    """Read each repository's rulesets once, with the token `token_for(full)`
+    mints for it as the agents' own App, and find the pull-request ruleset and
+    the merge ruleset among them. Reads each repository's rulesets only once,
+    unlike calling `check_single` and a separate merge-ruleset read in turn."""
+    report = Report()
+    pr_what = "a pull request and passing checks, with no approval"
+    merge_what = f"only the operator merge into {MAIN}"
+    for full in repos:
+        try:
+            token = token_for(full)
+        except Refused as exc:
+            report.add(f"{full}: the agents' App can read its rulesets", False, str(exc))
+            continue
+        rulesets = []
+        try:
+            for summary in gh.pages(f"/repos/{full}/rulesets?includes_parents=true", token):
+                code, detail = gh.get(f"/repos/{full}/rulesets/{summary.get('id')}", token)
+                if code != 200 or not isinstance(detail, dict):
+                    report.add(f"{full}: ruleset {summary.get('id')} can be read", False,
+                               f"GitHub answered {code}: {message(detail)}")
+                    continue
+                rulesets.append(detail)
+        finally:
+            gh.revoke(token)
+
+        pr_problems = [(rs, single_problem(rs, checks)) for rs in rulesets]
+        good = [rs for rs, p in pr_problems if p is None]
+        if good:
+            report.add(f"{full}: ruleset {good[0].get('id')} on {MAIN} requires {pr_what}, "
+                       f"{bypass_said(good[0])}", True)
+        else:
+            named = [(rs, p) for rs, p in pr_problems if rs.get("name") == SINGLE_NAME]
+            report.add(
+                f"{full}: a ruleset on {MAIN} requires {pr_what}", False,
+                f"ruleset {named[0][0].get('id')} ({SINGLE_NAME}): {named[0][1]}" if named else
+                f"no ruleset does. Import the one `{PROG} --ruleset --shape two` prints.")
+
+        merge_problems = [(rs, merge_problem(rs, None, read_as_agents_app=True))
+                          for rs in rulesets]
+        good = [rs for rs, p in merge_problems if p is None]
+        if good:
+            report.add(f"{full}: ruleset {good[0].get('id')} on {MAIN} lets {merge_what}", True)
+        else:
+            named = [(rs, p) for rs, p in merge_problems if rs.get("name") == MERGE_NAME]
+            report.add(
+                f"{full}: a ruleset on {MAIN} lets {merge_what}", False,
+                f"ruleset {named[0][0].get('id')} ({MERGE_NAME}): {named[0][1]}" if named else
+                f"no ruleset does. Import the one `{PROG} --ruleset --shape two` prints.")
+    return report
+
+
+def single_token(shape: str = "single") -> str:
     """The token `--check --shape single` reads with, from the environment,
     never from a file this command chooses."""
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if not token:
-        raise Refused("--check --shape single reads with a GitHub token in GH_TOKEN. Run it "
-                      "as GH_TOKEN=$(github-app-token) " + PROG + " --check --shape single ...")
+        raise Refused(f"--check --shape {shape} reads with a GitHub token in GH_TOKEN. Run it "
+                      f"as GH_TOKEN=$(github-app-token) {PROG} --check --shape {shape} ...")
     return token
 
 
@@ -987,7 +1312,7 @@ def repository_rows(gh: GitHub, token: str, org: str, repo: dict, app_id: int) -
     else:
         report.add(f"{name}: a ruleset requires the review checks on {MAIN}", False,
                    f"no ruleset names {' or '.join(CONTEXTS)}. Import the one "
-                   f"`{PROG} --ruleset` prints.")
+                   f"`{PROG} --ruleset --shape three` prints.")
 
     protecting = [rs for rs in rulesets if protects_main(rs, default_branch)]
     report.add(
@@ -995,6 +1320,21 @@ def repository_rows(gh: GitHub, token: str, org: str, repo: dict, app_id: int) -
         bool(protecting),
         "add an active ruleset with the deletion and non_fast_forward rules on main",
     )
+
+    merges = [rs for rs in rulesets if {"update", "creation"} & rule_types(rs)]
+    merge_problems = [(rs, merge_problem(rs, default_branch)) for rs in merges]
+    good = [rs for rs, p in merge_problems if p is None]
+    if good:
+        report.add(f"{name}: ruleset {good[0].get('id')} lets only the operator merge into "
+                   f"{MAIN}", True)
+    elif merge_problems:
+        rs, problem = merge_problems[0]
+        report.add(f"{name}: ruleset {rs.get('id')} ({rs.get('name')}) is the merge gate",
+                   False, problem)
+    else:
+        report.add(f"{name}: a ruleset lets only the operator merge into {MAIN}", False,
+                   f"no ruleset holds the update and creation rules. Import the one "
+                   f"`{PROG} --ruleset --shape three` prints.")
 
     # Read through GraphQL: REST's `allow_auto_merge` is null for a token
     # without administration, which this App deliberately lacks, while
@@ -1113,10 +1453,11 @@ Create the approver App, in a browser signed in as an owner of {org}:
   4. Under "Install App", install it on {org} with "All repositories".
   5. Place the key. This moves the file, so no copy stays in Downloads:
 
-       sudo {PROG} --place-key <the .pem file> --app-id <App ID>
+       sudo {PROG} --place-key <the .pem file> --app-id <App ID> --shape three
 
-The ruleset comes at the cutover, because it blocks every merge the moment it
-is on: `sudo {PROG} --ruleset --org {org} --exclude <repo>` prints it.
+The two rulesets come at the cutover, because together they block every merge
+the moment they are on: `sudo {PROG} --ruleset --shape three --org {org} --exclude <repo>`
+prints them.
 """
 
 
@@ -1124,16 +1465,24 @@ def ruleset_instructions(org: str) -> str:
     return f"""\
 {org_only_note(org)}
 
-Import the JSON above as an organisation ruleset (save it to a file first):
-https://github.com/organizations/{org}/settings/rules, New ruleset, Import a ruleset.
+Import both JSON objects above, each as its own organisation ruleset (save
+each to its own file first): https://github.com/organizations/{org}/settings/rules,
+New ruleset, Import a ruleset.
 
-Then confirm it by reading:  sudo {PROG} --check --org {org} [--exclude <repo>]...
+Then confirm them both by reading:
+  sudo {PROG} --check --shape three --org {org} [--exclude <repo>]...
 
-The live acceptance belongs on a scratch repository once the ruleset is on:
+The merge ruleset's one bypass actor is every owner of {org}, and only for a
+pull request: the agents' App bypasses neither ruleset until you add it to a
+repository's merge-ruleset bypass list yourself.
+
+The live acceptance belongs on a scratch repository once the rulesets are on:
   1. A check named {CONTEXTS[0]} posted by any App other than the approver
      leaves a pull request unmergeable.
   2. A pull request approved while based on another branch, then retargeted to
      main, is unmergeable until both checks are posted again on its head.
+  3. The agents' App's own merge of a pull request is refused, and so is its
+     direct push to main.
 """
 
 
@@ -1164,6 +1513,25 @@ SINGLE_INSTRUCTION_NOTE = """It refuses a direct push to main, for everyone, and
 above. Nothing on GitHub requires your approval: that no agent merges is held
 by the agents' instructions."""
 
+
+def two_instructions(org: str) -> str:
+    return f"""\
+Import both JSON objects above (save each to its own file first) as organisation rulesets:
+https://github.com/organizations/{org}/settings/rules, New ruleset, Import a ruleset.
+
+{TWO_INSTRUCTION_NOTE}
+
+Then confirm them by reading:
+  {PROG} --check --shape two --org {org} --repo <owner/name> --require-check <check>
+"""
+
+
+TWO_INSTRUCTION_NOTE = """The pull-request ruleset refuses a direct push to main, for everyone, and requires
+the checks named above. The merge ruleset lets only you merge into main:
+GitHub refuses the agents' App's own merge, and the App bypasses neither
+ruleset until you add it to a repository's merge-ruleset bypass list
+yourself."""
+
 ENFORCED_WITHDRAWN = (
     "Enforced was withdrawn. Deterministic, the mode in which GitHub itself "
     "holds that only the operator merges, is not available yet: it waits on "
@@ -1177,9 +1545,9 @@ def main_single(args: argparse.Namespace, gh: GitHub) -> int:
     if args.mode == "enforced":
         raise Refused(ENFORCED_WITHDRAWN)
     args.mode = args.mode or "instruction"
-    if args.print_app or args.place_key is not None or args.app_id:
-        raise Refused("the single-account shape has no approver App, so there is no "
-                      "App to print and no key to place.")
+    if args.print_app or args.place_key is not None or args.app_id or args.record_owner:
+        raise Refused("the single-account shape has no approver App, so there is no App to "
+                      "print, no key to place, and no owner to record.")
     if args.exclude:
         raise Refused("--exclude belongs to the three-account organisation ruleset.")
     if not args.require_check:
@@ -1209,11 +1577,156 @@ def main_single(args: argparse.Namespace, gh: GitHub) -> int:
     return 1 if report.failing else 0
 
 
-def main(argv: list[str], gh: GitHub | None = None, prefix: str = PREFIX) -> int:
+def agents_app_jwt(home: pathlib.Path | None = None) -> tuple[str, str] | None:
+    """The agents' own GitHub App's id and a JWT signed with its key, read
+    from `~/.config/convivy/github-app`, the directory `github-app-token`
+    reads. None when that configuration is not on this account -- the row
+    that needs it then says so, rather than refusing the whole check."""
+    cfg = (home or pathlib.Path.home()) / ".config" / "convivy" / "github-app"
+    app_id_path, pem_path = cfg / "app-id", cfg / "app.pem"
+    if not app_id_path.is_file() or not pem_path.is_file():
+        return None
+    app_id = app_id_path.read_text().strip()
+    if not app_id.isdigit():
+        return None
+    return app_id, app_jwt(str(pem_path), app_id)
+
+
+def source_org_row(gh: GitHub, org: str, home: pathlib.Path | None = None) -> Row:
+    """Whether the agents' own App -- the one `github-app-token` mints a
+    token from -- is installed on `org`, the organisation root fetches
+    shipwright, library, convivy-orient and agent-platform from. Installed
+    there, that App could move a branch or a tag root trusts. A 404 from
+    `GET /orgs/{org}/installation` passes; any other answer, an
+    installation included, refuses, as the plan's Handoff sets out."""
+    what = f"the agents' App is not installed on {org}, the organisation root fetches from"
+    try:
+        found = agents_app_jwt(home)
+    except (Refused, OSError, ValueError) as exc:
+        # A key that cannot sign, or a file this account cannot read or decode, fails this
+        # row alone, so the rest of the check still reports.
+        return Row(what, False, f"the agents' App key could not sign a token: {exc}")
+    if found is None:
+        return Row(what, False,
+                   "no GitHub App is configured for this account "
+                   "(~/.config/convivy/github-app/app-id and app.pem); connect-github sets "
+                   "it up")
+    app_id, jwt = found
+    code, payload = gh.get(f"/orgs/{org}/installation", jwt)
+    if code == 404:
+        return Row(what, True)
+    return Row(what, False,
+               f"GitHub answered {code}: {message(payload)}. Remove the App's installation "
+               f"from {org}: https://github.com/organizations/{org}/settings/installations")
+
+
+def home_credential_row(home: pathlib.Path | None = None) -> Row:
+    """Two of connect-github's own local checks for an operator's GitHub
+    credential left on this account: a token in the environment or set by
+    a shell profile, and a ~/.netrc entry for github.com. connect-github's
+    remaining checks -- a gh login, a git credential-helper fallback, and
+    an SSH key GitHub accepts -- each make a live network or
+    credential-helper call that this check has no way to fake in a test,
+    so they stay connect-github's own command to run and report, not
+    duplicated here."""
+    cg = _load_sibling("connect_github", "connect-github")
+    home = home or pathlib.Path.home()
+    found = cg.token_variables(home) + cg.netrc_entries(home)
+    what = ("this account's environment, shell profiles and ~/.netrc hold no GitHub token of "
+            "the operator's (connect-github --check reads more sources, a gh login, git "
+            "credential helpers and an SSH key among them)")
+    return Row(what, not found, "; ".join(found))
+
+
+def main_two(args: argparse.Namespace, gh: GitHub, prefix: str, argv: list[str],
+            home: pathlib.Path | None = None) -> int:
+    """`--shape two`: no approver App. Its one key is the Orient read key,
+    placed the same way shape three's approver key is. `single_ruleset`
+    builds the pull-request ruleset this shape prints and checks, beside
+    the merge ruleset, both organisation-wide."""
+    if args.place_key is None and args.app_id:
+        raise Refused("--app-id only means something with --place-key.")
+    if args.place_key is not None and not args.app_id:
+        raise Refused("--place-key needs --app-id, the number on the App's settings page.")
+    if args.orient_read and args.place_key is None:
+        raise Refused("--orient-read only means something with --place-key.")
+    if args.print_app:
+        raise Refused("the two-account shape has no approver App, so there is no App to print.")
+    if args.place_key is not None:
+        if not args.orient_read:
+            raise Refused("the two-account shape has no approver App, so there is no "
+                          "approver key to place. Place the Orient read key instead with "
+                          "--orient-read.")
+        if os.geteuid() != 0:
+            raise Refused(f"this reads or writes the Orient read key, which only root may. "
+                          f"Run: sudo {sys.argv[0]} {' '.join(argv)}".rstrip())
+        print("\n".join(place_key(gh, prefix, args.place_key, args.app_id, orient_read=True)))
+        return 0
+    if args.record_owner:
+        # The two-account shape places no approver key, so this is always a
+        # no-op here; it is accepted rather than refused so a release update,
+        # which runs it on either shape, need not tell them apart.
+        if os.geteuid() != 0:
+            raise Refused(f"this reads or writes the approver key, which only root may. "
+                          f"Run: sudo {sys.argv[0]} {' '.join(argv)}".rstrip())
+        changed = record_owner(gh, prefix)
+        if changed is None:
+            print(f"{PROG}: nothing needed; the owner slot already holds a value, or no "
+                  f"approver key is placed.")
+            return 0
+        print("\n".join(changed))
+        return 0
+    if args.exclude:
+        raise Refused("--exclude belongs to the three-account organisation ruleset.")
+    if args.mode:
+        raise Refused("--mode belongs to --shape single.")
+    if not args.require_check:
+        raise Refused("name the status checks main requires with --require-check, once "
+                      "for each: the names of your project's CI jobs as GitHub shows them.")
+    if not args.org:
+        raise Refused("name the organisation with --org.")
+    if args.ruleset:
+        if args.repo:
+            raise Refused("--repo belongs to --check.")
+        print(json.dumps(single_ruleset(args.require_check, args.org), indent=2))
+        print()
+        print(json.dumps(merge_ruleset(args.org), indent=2))
+        print(two_instructions(args.org), end="", file=sys.stderr)
+        return 0
+    if not args.repo:
+        raise Refused("name each repository to read with --repo owner/name.")
+    for full in args.repo:
+        if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", full):
+            raise Refused(f"--repo takes owner/name, and {full!r} is not that.")
+    # The rulesets are read as the agents' own App, with tokens minted here
+    # from its key, so merge_problem's read_as_agents_app holds by
+    # construction. A token in the environment is never used for this read.
+    try:
+        found = agents_app_jwt(home)
+    except (Refused, OSError, ValueError) as exc:
+        raise Refused(f"the agents' App key could not sign a token: {exc}") from exc
+    if found is None:
+        raise Refused("--check --shape two reads each repository as the agents' own App, and "
+                      "no App is configured for this account (~/.config/convivy/github-app/"
+                      "app-id and app.pem). connect-github sets it up.")
+    _, jwt = found
+    report = check_two(gh, lambda full: agents_repo_token(gh, jwt, full), args.repo,
+                       args.require_check)
+    report.rows.append(source_org_row(gh, args.org, home))
+    report.rows.append(home_credential_row(home))
+    print_table(f"{PROG}: two-account gate", report)
+    return 1 if report.failing else 0
+
+
+def main(argv: list[str], gh: GitHub | None = None, prefix: str = PREFIX,
+        home: pathlib.Path | None = None) -> int:
     parser = argparse.ArgumentParser(prog=PROG, description="The merge gate GitHub holds.")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--print-app", action="store_true", help="say which App to create")
     mode.add_argument("--place-key", metavar="FILE", help="move the App's key into the slot")
+    mode.add_argument("--record-owner", action="store_true",
+                      help="fill the owner slot, and install.json's approver_owner, from "
+                           "the placed key's installation")
     mode.add_argument("--ruleset", action="store_true", help="print the ruleset to import")
     mode.add_argument("--check", action="store_true", help="verify the App and the ruleset by reading")
     parser.add_argument("--org", help="the GitHub organisation")
@@ -1224,19 +1737,27 @@ def main(argv: list[str], gh: GitHub | None = None, prefix: str = PREFIX) -> int
                         help="with --place-key, place the two-account shape's Orient read "
                              "App key instead of the approver key; the App must hold "
                              "contents: read and metadata: read and nothing else")
-    parser.add_argument("--shape", choices=("three", "single"), default="three",
-                        help="the install shape: three accounts and the approver App "
-                             "(the default), or a single account with no App")
+    parser.add_argument("--shape", choices=("two", "three", "single"),
+                        help="the install shape: two accounts (agents, no approver App), "
+                             "three accounts (also the approver App), or a single account; "
+                             "required, no default")
     parser.add_argument("--require-check", action="append", default=[], metavar="CONTEXT",
-                        help="with --shape single, a status check main requires (repeatable)")
+                        help="with --shape single or two, a status check main requires "
+                             "(repeatable)")
     parser.add_argument("--repo", action="append", default=[], metavar="OWNER/NAME",
-                        help="with --shape single --check, a repository to read (repeatable)")
+                        help="with --shape single or two --check, a repository to read "
+                             "(repeatable)")
     parser.add_argument("--mode", choices=MODES,
                         help="with --shape single, the merge mode: instruction (the default "
                              "for --ruleset, and the only one built); enforced was "
                              "withdrawn and is refused; --check needs it named")
     args = parser.parse_args(argv)
     gh = gh or GitHub()
+
+    if args.shape is None:
+        print(f"{PROG}: name the install shape with --shape two, three or single.",
+              file=sys.stderr)
+        return 2
 
     if args.shape == "single":
         try:
@@ -1245,9 +1766,16 @@ def main(argv: list[str], gh: GitHub | None = None, prefix: str = PREFIX) -> int
             print(f"{PROG}: {exc}", file=sys.stderr)
             return 2
 
+    if args.shape == "two":
+        try:
+            return main_two(args, gh, prefix, argv, home)
+        except Refused as exc:
+            print(f"{PROG}: {exc}", file=sys.stderr)
+            return 2
+
     try:
         if args.require_check or args.repo or args.mode:
-            raise Refused("--require-check, --repo and --mode belong to --shape single.")
+            raise Refused("--require-check, --repo and --mode belong to --shape single or two.")
         if args.place_key is None and args.app_id:
             raise Refused("--app-id only means something with --place-key.")
         if args.place_key is not None and not args.app_id:
@@ -1266,10 +1794,20 @@ def main(argv: list[str], gh: GitHub | None = None, prefix: str = PREFIX) -> int
             print("\n".join(place_key(gh, prefix, args.place_key, args.app_id,
                                       orient_read=args.orient_read)))
             return 0
+        if args.record_owner:
+            changed = record_owner(gh, prefix)
+            if changed is None:
+                print(f"{PROG}: nothing needed; the owner slot already holds a value, or no "
+                      f"approver key is placed.")
+                return 0
+            print("\n".join(changed))
+            return 0
         if args.ruleset:
             key_path, app_id = placed_key(prefix)
             app = read_app(gh, app_jwt(key_path, app_id), app_id)
             print(json.dumps(ruleset(int(app["id"]), args.exclude), indent=2))
+            print()
+            print(json.dumps(merge_ruleset(args.org, args.exclude), indent=2))
             print(ruleset_instructions(args.org), end="", file=sys.stderr)
             return 0
         report = check(gh, prefix, args.org, args.exclude)

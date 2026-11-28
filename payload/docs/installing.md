@@ -1,6 +1,6 @@
 # Installing Builder
 
-_Last checked against Builder 0.8.0, on 2026-11-26._
+_Last checked against Builder 0.8.1, on 2026-11-27._
 
 These pages install Builder's current release; the first public release was 0.6.0, and [the release
 notes](release-notes.md) say what each release changed. Builder ships from five public
@@ -100,10 +100,10 @@ release's commits, and the backend, and running it again finishes or repairs the
 the single-account shape does. This shape has not been rehearsed end to end on a real machine yet;
 [What does not work yet](install-status.md) says so.
 
-This shape's merge rule is not in this release either. It needs two GitHub rulesets on `main`, one
-that refuses every update except a pull request you merge, and the command that would print and
-check them, `github-gate --shape two`, is not built. Merge each pull request yourself, from another
-device, through GitHub's own web page, rather than from a command this install prints.
+`github-gate --shape two` prints and checks this shape's two rulesets on `main`: one that requires
+a pull request and the checks you name, and one that refuses every update except a pull request
+you merge. This install does not yet point you at them, so merge each pull request yourself, from
+another device, through GitHub's own web page, until it does.
 
 The `agents` account must not be able to read your home. If your home is readable by other
 accounts, as it can be on a stock Debian 12, the install refuses and says so. Close it first:

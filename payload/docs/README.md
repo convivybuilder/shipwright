@@ -8,9 +8,29 @@ An AI agent is an AI model, such as Claude, given a role and the tools it may us
 on a task. The steward is the first one you meet, and it explains each part of Builder when your
 work reaches it, so you can start without having written a program before.
 
-Builder is free and open source, under the Apache 2.0 licence. Its current release is 0.7.0, the
-first signed one, and [Installing Builder](installing.md) takes you through installing it. The rest of this site
-describes Builder as it is designed to work.
+Builder is free and open source, under the Apache 2.0 licence. Its current release is 0.8.0,
+published on 2026-11-26, and [Installing Builder](installing.md) takes you through installing it.
+The rest of this site describes Builder as it is designed to work.
+
+## New in 0.8.0
+
+0.8.0 is a big release. The [release notes](release-notes.md) list every change; these are the
+ones you will notice first.
+
+- **The three-account install finishes on a real machine.** Each entity you register gets its own
+  pair of accounts, one its agents work in and one its reviewers work in.
+- **`builder-install --update` now takes two- and three-account installs**, as well as
+  single-account ones; name the shape you installed with `--shape`. A single-account install
+  cannot update in place to 0.8.0 itself: the update stops at its restart step and puts the install
+  back on its old release. The release notes' "Upgrading from 0.7.0 or 0.7.1" gives the route that
+  works.
+- **An agent now works under a library card for the one work item it was given.** Crossing a
+  project's hard spending limit takes every card on that project away at once.
+- **The Library itself verifies, commits and pushes a knowledge document you sign and save**, and
+  Deck's Approve, Decline and model-choice buttons can carry a proof signed with a Touch ID press.
+- **Deck's cockpit can merge and close a pull request**, and its setup pane can create your
+  GitHub App and then the steward.
+- **Orient gives every project its own page**, drawn in the colour Deck already shows for its crew.
 
 ## Install Builder
 

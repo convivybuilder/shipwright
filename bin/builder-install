@@ -1931,9 +1931,10 @@ if [ "$ROLE" = server ]; then
             # connecting-github.md and connect-github's own ruleset suggestion
             # are for the single-account install; its rule does not fit a
             # shape where one account both writes and reviews a change, and
-            # this shape's own merge rule (github-gate --shape two) is not
-            # built. Never point the operator at either in a form that would
-            # apply the wrong shape's rule.
+            # this shape's own merge rule (github-gate --shape two) is built
+            # but nothing in this install points at it yet. Never point the
+            # operator at either in a form that would apply the wrong shape's
+            # rule.
             if [ "$GITHUB_APP_EXISTED" = yes ]; then
                 echo "The GitHub App was created on an earlier run; create-github-app printed above"
                 echo "where to manage its installations."
@@ -1941,9 +1942,9 @@ if [ "$ROLE" = server ]; then
                 echo "One step remains on GitHub: install the App on the repositories Builder works in, at"
                 echo "the address create-github-app printed above."
             fi
-            echo "This shape's merge rule is not in this release: \`github-gate --shape two\` does not"
-            echo "exist yet, so there is no ruleset to import or check. Merge each pull request"
-            echo "yourself, from another device, through GitHub's own web page, until it ships."
+            echo "This install does not set up this shape's merge rule yet. \`github-gate --shape two\`"
+            echo "prints and checks it, but nothing here points you at it. Merge each pull request"
+            echo "yourself, from another device, through GitHub's own web page, until one does."
         elif [ "$GITHUB_APP_EXISTED" = yes ]; then
             echo "The GitHub App was created on an earlier run; create-github-app printed above"
             echo "where to manage its installations. Connect it with step 2 in connecting-github.md,"

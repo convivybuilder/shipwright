@@ -118,11 +118,16 @@ run writes `install.json` beside the slots: the organisation, the repository nam
 (shipwright, agent-platform, library and convivy-orient) and the shape.
 An `entities` list an operator hand-places there carries forward byte-for-byte, on
 either shape, and so does `follow_orient_main`, which only `orient-deploy --enable`
-writes. `approver_app_id` is different: every run derives it fresh from the
-root-only id slot `github-gate --place-key` fills once GitHub has vouched for
+writes. `approver_app_id` and `approver_owner` are different: every run derives
+each fresh from its own root-only slot, the id's and the installation
+account's, which `github-gate --place-key` fills once GitHub has vouched for
 the key, that slot being the single source, since a key may be placed before
-install.json exists at all; where no id is placed, the value already in
-install.json carries forward byte-for-byte instead. On a multi-entity install,
+install.json exists at all; where a slot is empty, the value already in
+install.json carries forward byte-for-byte instead. An install
+whose key was placed before the owner slot existed has this program read the
+App's installation from GitHub once, the same read `--place-key` itself
+makes, the first time it is rerun with both the key and the id placed but the
+owner slot still empty, and fill the slot itself. On a multi-entity install,
 the three-account shape also derives an `accounts` map from `entities` fresh on
 every run, for the review launcher's own use. Test settings never persist.
 They come from `fixtures.json` under the prefix, and only where the prefix is
@@ -337,7 +342,13 @@ FOLLOW_ORIENT_MAIN_KEY = "follow_orient_main"
 # exists at all; where no id is placed, the stored value carries forward
 # byte-for-byte, never fabricated.
 APPROVER_APP_ID_KEY = "approver_app_id"
-CARRIED_KEYS = (ENTITIES_KEY, FOLLOW_ORIENT_MAIN_KEY, APPROVER_APP_ID_KEY)
+# The account the approver App is installed on, a public value, carried the
+# same way and for the same reason as APPROVER_APP_ID_KEY, and derived fresh
+# the same way from its own slot. The review launcher reads it to know whose
+# installation to expect the approver App's checks from, which need not be
+# the organisation `install.json`'s own `org` names.
+APPROVER_OWNER_KEY = "approver_owner"
+CARRIED_KEYS = (ENTITIES_KEY, FOLLOW_ORIENT_MAIN_KEY, APPROVER_APP_ID_KEY, APPROVER_OWNER_KEY)
 # GitHub's web-flow public key, the keyring root's deploy step verifies each
 # merge on Orient's `main` against. Read from the tree's payload and placed
 # under the root-only `etc`, on both shapes. A rotation is a reviewed change to
@@ -376,6 +387,29 @@ def approver_app_id_setting(stored: dict, prefix: str) -> str | None:
     return stored.get(APPROVER_APP_ID_KEY)
 
 
+def approver_owner_setting(stored: dict, prefix: str) -> str | None:
+    """install.json's `approver_owner`, read fresh from the root-only owner
+    slot when `github-gate --place-key` has placed one there, exactly as
+    `approver_app_id_setting` reads `approver_app_id` from its own slot.
+    Where no owner is placed, `stored`'s own value carries forward
+    byte-for-byte, never fabricated. None when neither names one."""
+    raw = gg.read_slot(os.path.join(prefix, gg.OWNER_SLOT))
+    if raw:
+        return raw.decode("ascii", "replace").strip()
+    return stored.get(APPROVER_OWNER_KEY)
+
+
+def backfill_approver_owner(prefix: str, gh) -> None:
+    """Fill the owner slot an install placed its approver key under before
+    that slot existed, by `github-gate`'s own `record_owner_slot`, the same
+    function its `--record-owner` mode calls, so the two cannot read the
+    slots or the installation differently. A no-op once the slot already
+    holds a value, or when no key is placed at all; the install.json write
+    stays this program's own, through `persisted_two`/`persisted_three`
+    reading the slot back fresh below."""
+    gg.record_owner_slot(gh, prefix)
+
+
 def account_map(entities: list[str], prefix: str) -> dict:
     """The `accounts` key a multi-entity install gets: one entry per entity,
     naming its agents and reviewers account and the absolute path of its own
@@ -397,27 +431,35 @@ def account_map(entities: list[str], prefix: str) -> dict:
 def persisted_two(stored: dict, cfg: dict, prefix: str) -> dict:
     """What `install_two` writes back to install.json: PERSISTED_TWO's keys,
     `entities` and `follow_orient_main` carried forward exactly as stored,
-    when present, and `approver_app_id` set from `approver_app_id_setting`."""
+    when present, and `approver_app_id` and `approver_owner` set from
+    `approver_app_id_setting` and `approver_owner_setting`."""
     persisted = {k: cfg[k] for k in PERSISTED_TWO if k in cfg}
     carry_entities(stored, persisted)
     app_id = approver_app_id_setting(stored, prefix)
     if app_id is not None:
         persisted[APPROVER_APP_ID_KEY] = app_id
+    owner = approver_owner_setting(stored, prefix)
+    if owner is not None:
+        persisted[APPROVER_OWNER_KEY] = owner
     return persisted
 
 
 def persisted_three(stored: dict, cfg: dict, prefix: str) -> dict:
     """What `install_three` writes back to install.json: PERSISTED's keys,
     `entities` and `follow_orient_main` carried forward exactly as stored,
-    `approver_app_id` set from `approver_app_id_setting`, and `accounts`
-    recomputed fresh from `cfg["entities"]` on every run, so a stale map, or
-    one left from an install that has since dropped to one entity, never
-    outlives the change."""
+    `approver_app_id` and `approver_owner` set from `approver_app_id_setting`
+    and `approver_owner_setting`, and `accounts` recomputed fresh from
+    `cfg["entities"]` on every run, so a stale map, or one left from an
+    install that has since dropped to one entity, never outlives the
+    change."""
     persisted = {k: cfg[k] for k in PERSISTED}
     carry_entities(stored, persisted)
     app_id = approver_app_id_setting(stored, prefix)
     if app_id is not None:
         persisted[APPROVER_APP_ID_KEY] = app_id
+    owner = approver_owner_setting(stored, prefix)
+    if owner is not None:
+        persisted[APPROVER_OWNER_KEY] = owner
     accounts = account_map(cfg["entities"], prefix)
     if accounts:
         persisted[ACCOUNTS_KEY] = accounts
@@ -1645,6 +1687,7 @@ def install_two(cfg: dict, args: argparse.Namespace) -> int:
             ae.read_entities(os.path.join(prefix, CONFIG))
         except ae.EntitiesInvalid as exc:
             raise Refused(str(exc))
+    backfill_approver_owner(prefix, gg.GitHub(api=cfg["api_base"]))
     persisted = persisted_two(stored, cfg, prefix)
     data = (json.dumps(persisted, indent=2, sort_keys=True) + "\n").encode("utf-8")
     if read_beneath(prefix, (CONFIG,)) != data:
@@ -1765,6 +1808,7 @@ def install_three(cfg: dict, args: argparse.Namespace) -> int:
         cfg["entities"] = ae.read_entities(os.path.join(prefix, CONFIG))
     except ae.EntitiesInvalid as exc:
         raise Refused(str(exc))
+    backfill_approver_owner(prefix, gg.GitHub(api=cfg["api_base"]))
     persisted = persisted_three(stored, cfg, prefix)
     data = (json.dumps(persisted, indent=2, sort_keys=True) + "\n").encode("utf-8")
     if read_beneath(prefix, (CONFIG,)) != data:
@@ -1812,7 +1856,7 @@ def install_three_token(cfg: dict, args: argparse.Namespace, names: dict[str, st
         raise Refused(f"no approver key is placed at {key_path}. The slots are created. Place "
                       f"the key with: sudo {shlex.quote(cfg['interpreter'])} -I "
                       f"{shlex.quote(os.path.join(HERE, 'github-gate'))} --place-key "
-                      f"<file> --app-id <id>. Nothing was fetched.")
+                      f"<file> --app-id <id> --shape three. Nothing was fetched.")
     key_path, app_id = gg.placed_key(prefix)
     jwt = gg.app_jwt(key_path, app_id)
     gh = gg.GitHub(api=cfg["api_base"])

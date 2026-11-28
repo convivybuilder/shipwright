@@ -1374,11 +1374,14 @@ def sync_knowledge_index(src_dir: Path, deploy_root: Path) -> None:
     )
 
 
-def default_jobs(shipwright: Path, commit: str) -> dict[str, bool]:
-    """Each label `commit`'s declarations list for this platform, and whether it is enabled by default.
+def default_jobs(shipwright: Path, commit: str, shape: str) -> dict[str, bool]:
+    """Each label `commit`'s declarations list for this platform and shape, and whether it is enabled by default.
 
     Read with `git show` at the commit, and parsed by `tools/jobs/declaration.py`
     from shipwright's checkout, the loader its `install-jobs` renders them with.
+    Leaves out every account-only declaration on the single-account shape,
+    the same rule `install-jobs --single-account` applies at install time —
+    otherwise `--start` is later asked for a label it never installed.
     """
     sys.path.insert(0, str(shipwright / "tools"))
     try:
@@ -1399,6 +1402,8 @@ def default_jobs(shipwright: Path, commit: str) -> dict[str, bool]:
             job = declaration.parse(text, source=f"{relpath} at {commit[:9]}")
         except declaration.DeclarationError as exc:
             raise StepFailed(str(exc)) from exc
+        if shape == "single" and job.account_only:
+            continue
         if job.runs_on(platform):
             found[job.label] = job.enabled_by_default
     return found
@@ -1442,8 +1447,9 @@ def jobs_loaded_before_update(sample: Callable[[], list[str] | None],
 def jobs_to_start(record: dict) -> list[str]:
     """The jobs that ran before, then each job the target adds that is enabled by default."""
     shipwright = Path(record["src_dir"]) / "shipwright"
-    before = default_jobs(shipwright, record["clones"]["shipwright"])
-    after = default_jobs(shipwright, record["target_commits"]["shipwright"])
+    shape = record["shape"]
+    before = default_jobs(shipwright, record["clones"]["shipwright"], shape)
+    after = default_jobs(shipwright, record["target_commits"]["shipwright"], shape)
     labels = list(record["jobs_running"])
     labels += sorted(label for label, on in after.items() if on and label not in before
                      and label not in labels)
@@ -2115,6 +2121,26 @@ def restore_root_half(shape: str) -> None:
     argv = [SUDO, root_interpreter(), "-I", str(root_tree(sha) / "bin" / "install-privileged"),
             "--shape", shape, "--restore-previous"]
     run_step(argv, f"install-privileged --shape {shape} --restore-previous, restoring the root half")
+
+
+def record_approver_owner(shape: str, new_sha: str) -> None:
+    """Run once every step has succeeded and the update can no longer roll
+    back: the new release's own `github-gate --record-owner`, so the review
+    launcher's owner slot is filled the moment this update makes that
+    release's `install-privileged` current, rather than waiting on a run of
+    it this update never makes (step 2 runs the OLD release's copy, before
+    the owner slot existed on an update from 0.8.0). A no-op on a shape-two
+    install, which places no approver key. A failure here never rolls back
+    or fails the update, which has already succeeded: only a warning, naming
+    the command to run by hand, since nothing else on this machine will run
+    it until the next update."""
+    argv = [SUDO, root_interpreter(), "-I", str(root_tree(new_sha) / "bin" / "github-gate"),
+            "--record-owner", "--shape", shape]
+    try:
+        run_step(argv, f"github-gate --record-owner --shape {shape}, recording the approver "
+                 f"App's installation account")
+    except StepFailed as exc:
+        say(f"WARNING: {exc}; reviews will refuse until this is run by hand: {' '.join(argv)}")
 
 
 def orient_deploy_jobs_argv(tree: Path, *extra: str) -> list[str]:
@@ -2995,6 +3021,10 @@ def continue_update_three(path: Path, record: dict) -> int:
 
     if record.get("orient_deploy_paused"):
         resume_orient_deploy(new_tree)
+    # Past this point nothing below can roll the update back, so the new
+    # release's own `github-gate --record-owner` runs here: every step has
+    # already succeeded.
+    record_approver_owner(record["shape"], record["target_commits"]["shipwright"])
     finish(path, record, "updated")
     prune_snapshots(path.parent.parent, path)
     say(f"ok — updated from {installed} to {target}; every job that ran before is running again")
@@ -3233,14 +3263,16 @@ def main(argv: list[str]) -> int:
             if old_sha is None:
                 raise Refused(f"{ROOT_INSTALLED_RECORD} names no shipwright commit; the root "
                               f"half is not installed.")
-            enabled = [label for label, on in default_jobs(src_dir / "shipwright", old_sha).items() if on]
+            enabled = [label for label, on in
+                      default_jobs(src_dir / "shipwright", old_sha, args.shape).items() if on]
             jobs = jobs_loaded_before_update(
                 lambda: jobs_running_three(root_tree(old_sha), agents_home(),
                                            agents_builder_root(agents_home())),
                 enabled)
         else:
             enabled = [label for label, on in
-                      default_jobs(src_dir / "shipwright", clones["shipwright"].commit).items() if on]
+                      default_jobs(src_dir / "shipwright", clones["shipwright"].commit,
+                                   args.shape).items() if on]
             jobs = jobs_loaded_before_update(lambda: jobs_running(src_dir), enabled)
     except (Refused, StepFailed) as exc:
         print(f"{PROG}: refusing — {exc}. Nothing was changed.", file=sys.stderr)
