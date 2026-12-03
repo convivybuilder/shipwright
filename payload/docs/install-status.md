@@ -1,6 +1,6 @@
 # What does not work yet
 
-_Last checked against Builder 0.8.1, on 2026-11-27._
+_Last checked against Builder 0.8.2, on 2026-11-29._
 
 Every step on the install pages has been run on a Debian 12 or macOS 26 test machine, except what
 this page lists. Where there is something to do in the meantime, each entry says what.
@@ -14,11 +14,17 @@ this page lists. Where there is something to do in the meantime, each entry says
   Debian.
 - **The manual steps on [Installing on a Mac](install-mac.md) have not been run on a clean Mac.**
   The one command has.
-- **No install has yet passed a rehearsal on Ubuntu 24.04**, the platform that replaces Ubuntu
-  22.04 as supported in this release. The one 24.04 rehearsal ran before that change, and its
-  install stopped.
-- **The two-account install (`--shape two`) has not been run end to end on a real machine.** It has
-  been run against throwaway roots and stub account tools. The single-account and three-account
+- **The two- and three-account installs do not install on Ubuntu 24.04 in this release.** On
+  2026-11-29 a three-account install from this release's code on an Ubuntu 24.04 test machine
+  stopped at the step that sets up agent-platform's shared area, which only those two shapes run.
+  That step needs an interpreter named `python3.11`, and Ubuntu 24.04 ships Python 3.12 and no
+  `python3.11`. The single-account install has not been rehearsed on Ubuntu 24.04 in this release.
+  Debian 12 and macOS 26 are not affected. A later release fixes this.
+- **The two-account install (`--shape two`) has been installed, but nobody has yet used it to write
+  code.** On 2026-11-29 it was installed from the published 0.8.1 release on Debian 12 and macOS 26
+  test machines, and from the published 0.8.0 release on Debian 12, each with `--no-github-app`,
+  and each install finished. Nobody has yet seen a crew session on it commit a program, or a pull
+  request it opened get reviewed. The single-account and three-account
   installs have been rehearsed end to end on Debian 12 and macOS 26 test machines. This release's
   three-account rehearsals ran with `--no-github-app`.
 - **The two-account install's merge rule is not run end to end yet.** `github-gate --shape two`
@@ -49,23 +55,29 @@ this page lists. Where there is something to do in the meantime, each entry says
 
 ## Updating and removing
 
-- **The updater has been rehearsed against rehearsal releases, not yet against published ones.**
-  The single-account update was rehearsed on Debian on 2026-11-17. The three-account update
-  (`--shape three`) was rehearsed on Debian 12 and macOS 26 on 2026-11-19, and so was a
-  three-account rollback on macOS 26, which put the earlier release back with every job running.
-  The two-account update (`--shape two`) has not been rehearsed on a real machine yet. An install from before
+- **The updater has been rehearsed against one published release, and that update rolled back.**
+  The single-account update was rehearsed on Debian on 2026-11-17, and the three-account update
+  (`--shape three`) on Debian 12 and macOS 26 on 2026-11-19, both against rehearsal releases. So
+  was a three-account rollback on macOS 26, which put the earlier release back with every job
+  running. The two-account update (`--shape two`) has been rehearsed once, from a published 0.8.0
+  install to 0.8.1 on Debian 12 on 2026-11-29, and it rolled back. An install from before
   0.7.0 moves once by the manual route in [After the
   install](after-installing.md#moving-to-a-later-release), to reach a signed release first.
-  Nobody has yet carried an earlier install's registered crews forward through an update. An update
-  from 0.8.0 to 0.8.1 has not been rehearsed: its new step, recording the account the review
-  approver App is installed on, has been run only in the updater's own tests.
+  Nobody has yet carried an earlier install's registered crews forward through an update. Updating a
+  two- or three-account install to 0.8.1 rolled back, and that rollback could not finish; 0.8.2
+  fixes both, and the [release notes](release-notes.md) say how. A single-account install was
+  not affected.
 - **Rerunning `stand-up-backend --shape two|three` on an install from before the Library had its
   own service account moves the Library's data to that account and takes its old units, which
   still named `agents`, out of the supervisor, so the step right after writes the account's own
   fresh ones rather than refusing a unit it does not recognise. Seen on a Debian 12 rehearsal,
   not yet on a real adopter's machine.**
-- **The uninstaller has not been run end to end on a real machine.** [Removing
-  Builder](after-installing.md#removing-builder) describes it.
+- **The uninstaller has been run only on test machines.** On 2026-12-01, from the code the next
+  release carries, it removed all four setups (single-account with and without the administrator
+  password, two-account, three-account) after an update on Debian 12, Ubuntu 24.04 and macOS 26
+  test machines, and left only what [Removing Builder](after-installing.md#removing-builder) says
+  it keeps. On this release it removes the partial Ubuntu 24.04 install the entry above describes.
+  Nobody has yet run it on a machine in real use.
 
 ## Checking a release
 

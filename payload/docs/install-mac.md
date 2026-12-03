@@ -73,10 +73,14 @@ settings; a laptop that travels does not.
 
 ## What the Mac's administrator does once
 
-**Install two programs.** The administrator installs Apple's Command Line Tools, which provide `git`
-and `python3`, and Homebrew's `tmux`. On a test Mac both were already there, and in the account's
-login shell `tmux` resolved through `/opt/homebrew/bin`, which the login shell adds to every
-account's path from `/etc/paths.d/homebrew`, a file Homebrew's installer writes.
+**Install three programs.** The administrator installs Apple's Command Line Tools, which provide
+`git` and `python3`, and Homebrew's `tmux` and `gnupg`, with `brew install tmux gnupg`. On a test
+Mac the first two were already there, and in the account's login shell `tmux` resolved through
+`/opt/homebrew/bin`, which the login shell adds to every account's path from
+`/etc/paths.d/homebrew`, a file Homebrew's installer writes. `gnupg` provides `gpg`, which Orient
+uses to check that each commit it deploys is a merge GitHub signed; a clean macOS 26 has no `gpg`,
+and without it `provision-backend --no-install` stops, names `gpg` as missing and says to install
+`gnupg`.
 
 **Never run the account's copy of Builder as an administrator.** The account can change those files,
 so running them with administrator rights would hand it those rights. When `provision-backend

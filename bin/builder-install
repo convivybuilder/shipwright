@@ -810,9 +810,9 @@ note_missing() {
 # once more after install_missing_prereqs has tried to fix what it can, so
 # the die below names only what is still actually absent — never what apt
 # or brew merely claimed to have installed. GIT_MISSING_NOTE, PY311_MISSING_
-# NOTE and TMUX_MISSING_NOTE, set by install_missing_prereqs when a route
-# exists but could not run (no /dev/tty for Homebrew's installer), replace
-# the default line for that program on the second call.
+# NOTE, TMUX_MISSING_NOTE and GPG_MISSING_NOTE, set by install_missing_prereqs
+# when a route exists but could not run (no /dev/tty for Homebrew's
+# installer), replace the default line for that program on the second call.
 build_missing() {
     MISSING=""
 
@@ -848,6 +848,14 @@ build_missing() {
                 note_missing "$TMUX_MISSING_NOTE"
             else
                 note_missing "tmux — install it with \`brew install tmux\`"
+            fi
+        fi
+
+        if [ "$PLATFORM" = macos ] && ! command -v gpg >/dev/null 2>&1; then
+            if [ -n "${GPG_MISSING_NOTE:-}" ]; then
+                note_missing "$GPG_MISSING_NOTE"
+            else
+                note_missing "gpg — install it with \`brew install gnupg\`"
             fi
         fi
     elif [ "$PLATFORM" = macos ] && ! have_dev_tool swift; then
@@ -1045,8 +1053,10 @@ mac_install_prereqs() {
     NEED_PY311=no
     find_python311 || NEED_PY311=yes
     NEED_TMUX=no
+    NEED_GPG=no
     if [ "$ROLE" = server ]; then
         command -v tmux >/dev/null 2>&1 || NEED_TMUX=yes
+        command -v gpg >/dev/null 2>&1 || NEED_GPG=yes
     fi
     # Both the two- and three-account installs run every root step under
     # Homebrew's python3.11, the interpreter install-privileged and
@@ -1060,7 +1070,7 @@ mac_install_prereqs() {
         NEED_ROOT_PY=yes
     fi
     if [ "$NEED_GIT" = no ] && [ "$NEED_PY311" = no ] && [ "$NEED_TMUX" = no ] \
-            && [ "$NEED_ROOT_PY" = no ]; then
+            && [ "$NEED_GPG" = no ] && [ "$NEED_ROOT_PY" = no ]; then
         return 0
     fi
 
@@ -1068,6 +1078,7 @@ mac_install_prereqs() {
     [ "$NEED_GIT" = yes ] && NAMES="$NAMES git"
     [ "$NEED_PY311" = yes ] && NAMES="$NAMES python3.11"
     [ "$NEED_TMUX" = yes ] && NAMES="$NAMES tmux"
+    [ "$NEED_GPG" = yes ] && NAMES="$NAMES gnupg"
     [ "$NEED_ROOT_PY" = yes ] && NAMES="$NAMES python3.11"
     NAMES=${NAMES# }
 
@@ -1080,6 +1091,7 @@ mac_install_prereqs() {
             [ "$NEED_GIT" = yes ] && GIT_MISSING_NOTE="git — $NOTE"
             [ "$NEED_PY311" = yes ] && PY311_MISSING_NOTE="python3.11 — $NOTE"
             [ "$NEED_TMUX" = yes ] && TMUX_MISSING_NOTE="tmux — $NOTE"
+            [ "$NEED_GPG" = yes ] && GPG_MISSING_NOTE="gpg — $NOTE"
             return 0
         fi
         echo "$PROG: installing Homebrew to get $NAMES, which also brings Apple's Command Line Tools; this will ask for a password and confirmation"
@@ -1098,6 +1110,7 @@ mac_install_prereqs() {
         fi
         if [ "$ROLE" = server ]; then
             command -v tmux >/dev/null 2>&1 || BREW_PKGS="$BREW_PKGS tmux"
+            command -v gpg >/dev/null 2>&1 || BREW_PKGS="$BREW_PKGS gnupg"
         fi
         BREW_PKGS=${BREW_PKGS# }
         if [ -n "$BREW_PKGS" ]; then

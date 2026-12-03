@@ -345,11 +345,15 @@ class Refused(Exception):
 class StepFailed(Exception):
     """A step of the update, or of its rollback, that did not complete.
     `returncode` is the command's own exit status when `run_step` captured
-    one, else None — the command could not run at all."""
+    one, else None — the command could not run at all. `stdout` is that run's
+    captured stdout when `run_step` was given `capture=True`, else None —
+    read by `run_check_until`'s own caller to tell which steps a failing
+    `stand-up-backend --check` named as work left."""
 
-    def __init__(self, message: str, returncode: int | None = None) -> None:
+    def __init__(self, message: str, returncode: int | None = None, stdout: str | None = None) -> None:
         super().__init__(message)
         self.returncode = returncode
+        self.stdout = stdout
 
 
 @dataclass
@@ -411,7 +415,8 @@ def run_step(argv: list[str], what: str, capture: bool = False) -> str:
             if text:
                 print(text, end="" if text.endswith("\n") else "\n", file=stream)
     if result.returncode != 0:
-        raise StepFailed(f"{what} exited {result.returncode}", returncode=result.returncode)
+        raise StepFailed(f"{what} exited {result.returncode}", returncode=result.returncode,
+                         stdout=result.stdout if capture else None)
     return result.stdout or ""
 
 
@@ -1510,7 +1515,8 @@ def schema_problem(deploy_root: Path) -> str | None:
     return None
 
 
-def run_check_until(argv: list[str], what: str, deadline: float) -> str | None:
+def run_check_until(argv: list[str], what: str, deadline: float,
+                    last_failure: list[StepFailed] | None = None) -> str | None:
     """Run `argv` (capturing its output) until it exits 0, or `deadline` (a
     `time.monotonic()` value) has passed; the last failure's message, or None
     on success.
@@ -1525,12 +1531,20 @@ def run_check_until(argv: list[str], what: str, deadline: float) -> str | None:
     only exit 1 is worth retrying: exit 2 fails at once, on the first
     attempt, since the deadline would otherwise spend itself waiting out a
     refusal that retrying cannot change.
+
+    `last_failure`, given by a caller that needs more than the message, is
+    replaced with the last failing run's own `StepFailed`, carrying its exit
+    code and stdout — read by `check_release_three`'s rollback call to tell
+    a report of work left (exit 1) from a refusal (exit 2), and which steps
+    the report named.
     """
     while True:
         try:
             run_step(argv, what, capture=True)
             return None
         except StepFailed as exc:
+            if last_failure is not None:
+                last_failure[:] = [exc]
             if exc.returncode == 2:
                 return str(exc)
             problem = str(exc)
@@ -1862,7 +1876,26 @@ def rollback_single(path: Path, record: dict) -> int:
 # SUDO and PRIVILEGED_PREFIX are defined earlier, beside `shape_mismatch`,
 # which needs them too.
 
-AS_AGENTS = [SUDO, "-u", AGENTS_ACCOUNT, "-H"]
+
+def as_account_argv(account: str) -> list[str]:
+    """`sudo -u <account> -H`, wrapped so the step runs under `umask 022`,
+    NEVER THE INHERITED LOGIN UMASK: on Ubuntu 24.04, USERGROUPS_ENAB and
+    pam_umask give an account created with its own private group (`agents`,
+    the Library's, Orient's) a login-session umask of 0002, and `sudo -u`'s
+    PAM session applies the same umask inside this prefix, so whatever a step
+    run as that account creates or replaces would come out group-writable
+    without this. That is what a 2026-11-30 Ubuntu 24.04 rehearsal of a
+    three-account install hit: `install-backend --only library`, run by this
+    updater without this wrapper, re-created the Library's deploy area at
+    mode 775, and its `serve.sh` refused to serve a tree writable by a group
+    it does not administer. The wrapping shell takes the real command as its
+    own positional arguments and `exec`s it — the same shape
+    `bin/stand-up-backend`'s own `AS_AGENTS` and library prefix use, for the
+    same reason (stand-up-backend:577)."""
+    return [SUDO, "-u", account, "-H", "sh", "-c", 'umask 022 && exec "$@"', "sh"]
+
+
+AS_AGENTS = as_account_argv(AGENTS_ACCOUNT)
 # A world-writable base `agents` can make its own view directory under
 # (`agents_view_dir`, below) — unlike the system's default temporary
 # directory, which on macOS is itself a private directory under the calling
@@ -1873,6 +1906,10 @@ LIBRARY_ACCOUNT_NAMES = {"darwin": "_library", "linux": "library"}
 ORIENT_ACCOUNT_NAMES = {"darwin": "_orient", "linux": "orient"}
 # The same interpreters `install-privileged` and `stand-up-backend` pin for root.
 ROOT_INTERPRETERS = {"darwin": "/opt/homebrew/bin/python3.11", "linux": "/usr/bin/python3"}
+# Searched, in order, for the re-exec's own interpreter when this is not
+# running as root — the same names `bin/stand-up-backend`'s own
+# `best_interpreter()` searches for a non-root caller.
+REEXEC_PATH_INTERPRETER_CANDIDATES = ("python3.11", "python3.12", "python3.13", "python3.14")
 ROOT_INSTALLED_RECORD = PRIVILEGED_PREFIX / "src" / "installed"
 ROOT_PREVIOUS_RECORD = PRIVILEGED_PREFIX / "src" / "installed.previous"
 ROOT_INSTALL_JSON = PRIVILEGED_PREFIX / "install.json"
@@ -2395,7 +2432,7 @@ def place_three(agents_src: Path, root_tree_path: Path, release: str, commits: d
               "--commit", f"{WRITE_BETTER}={commits[WRITE_BETTER]}", *expect],
              f"install-backend at {release}, as agents")
     run_root_tool(root_tree_path, "hand-library-inputs", "hand-library-inputs, as root")
-    library_argv = [SUDO, "-u", library_account_name(), "-H", python_interpreter,
+    library_argv = [*as_account_argv(library_account_name()), python_interpreter,
                     str(root_tree_path / "bin" / "install-backend"), "--only", "library",
                     "--from-tree", f"library={library_tree}",
                     "--expect-commit", f"library={commits['library']}",
@@ -2494,12 +2531,12 @@ def take_snapshot_three(record: dict) -> None:
     run_step(argv, "builder-backup, as agents")
 
     lib_account, lib_home = library_account_name(), account_home(library_account_name())
-    run_step([SUDO, "-u", lib_account, "-H", root_interpreter(), f"{lib_home}/.local/bin/builder-backup",
+    run_step([*as_account_argv(lib_account), root_interpreter(), f"{lib_home}/.local/bin/builder-backup",
               "--dest", str(snapshot_path_three(lib_home, record)), "--library-only"],
              "builder-backup, as the Library's account")
 
     orient_account, orient_home = orient_account_name(), account_home(orient_account_name())
-    run_step([SUDO, "-u", orient_account, "-H", root_interpreter(), f"{orient_home}/.local/bin/builder-backup",
+    run_step([*as_account_argv(orient_account), root_interpreter(), f"{orient_home}/.local/bin/builder-backup",
               "--dest", str(snapshot_path_three(orient_home, record)), "--orient-only"],
              "builder-backup, as Orient's account")
     for owner, snap_home in (("agents", home), (lib_account, lib_home), (orient_account, orient_home)):
@@ -2522,7 +2559,7 @@ def file_exists_as(account: str, path: Path) -> bool:
 
 
 def copy_as(account: str, source: Path, dest: Path) -> None:
-    run_step([SUDO, "-u", account, "-H", "cp", str(source), str(dest)],
+    run_step([*as_account_argv(account), "cp", str(source), str(dest)],
              f"restoring {dest.name}, as {account}")
 
 
@@ -2689,8 +2726,88 @@ def service_check(label: str, account: str, home: str, repo_name: str, expected_
     return None
 
 
+WORK_LEFT_LINE = re.compile(r"^work left in: (.+)$", re.MULTILINE)
+
+
+def work_left_steps(stdout: str) -> list[str] | None:
+    """The step names `stand-up-backend --check`'s own closing "work left
+    in: a, b" line (the one `report()` prints there) names, or None when
+    `stdout` carries no such line."""
+    match = WORK_LEFT_LINE.search(stdout)
+    if match is None:
+        return None
+    return [name.strip() for name in match.group(1).split(",")]
+
+
+def load_connect_github():
+    """`bin/connect-github`, loaded for `require_app()` alone — the same way
+    `bin/place-person-save`'s own `load_gate()` loads `github-gate`.
+
+    `importlib` is imported here, never at module level, for the reason
+    `bin/stand-up-backend`'s own `load_connect_github()` keeps it local too:
+    this process has to start under whatever Python the operator has.
+
+    **READ FROM THIS PROCESS'S OWN CHECKOUT, NEVER `tree`.** `payload/bin` is
+    this file's own parent, so its grandparent is the shipwright checkout
+    this copy of `builder-update` is running from; `connect-github` is its
+    sibling under `bin`. A rollback's `tree` names the OLD release being
+    checked, which can predate the gate this reads — the exact gap this
+    check exists to close."""
+    import importlib.machinery
+    import importlib.util
+    running_tree = Path(__file__).resolve().parent.parent.parent
+    path = running_tree / "bin" / "connect-github"
+    loader = importlib.machinery.SourceFileLoader("connect_github", str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("connect_github", loader))
+    loader.exec_module(module)
+    return module
+
+
+def github_app_connected() -> bool:
+    """Whether the operator running this update has connected a GitHub App,
+    by `connect-github`'s own test (`require_app()`). The operator is this
+    process's own login — `builder-update` runs as the administrator
+    directly on the two- and three-account shapes, never as root, the same
+    assumption `initiated_by` and the `--operator` argument above already
+    make of `pwd.getpwuid(os.getuid())`."""
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    gh = load_connect_github()
+    try:
+        gh.require_app(home)
+    except gh.Refused:
+        return False
+    return True
+
+
+def accept_rollback_work_left(returncode: int | None, stdout: str) -> bool:
+    """Whether a rollback's own failing `stand-up-backend --check` may be
+    waved through anyway: only when the sole step its "work left in: ..."
+    line names is `library-person-save`, the check exited 1, and the
+    operator running this rollback has no GitHub App connected.
+
+    **EXIT 1 ONLY.** `stand-up-backend` exits 2 when any step refused and 1
+    when steps only report work left, a convention every published release
+    carries. Its "work left in:" line names every step with a non-zero
+    code, so a refusal by `library-person-save` itself (`place-person-save`
+    exits 2 when, for one, the Library's account entry is missing) prints
+    the same line. Only the exit code tells that refusal from the no-App
+    report this accepts.
+
+    **ROLLBACK ONLY — `check_release_three`'s forward-update call never
+    passes `is_rollback=True`.** The rollback runs the OLD release's own
+    `stand-up-backend --check`, which can predate the fix (shipwright PR
+    402) that stops `library-person-save` reporting work left on a
+    `--no-github-app` install; a release that already carries that fix
+    would not report the step as work left here at all, so this never
+    masks it there. Any other step named, or `library-person-save` named
+    while an App is connected, still fails the rollback."""
+    return (returncode == 1 and work_left_steps(stdout) == ["library-person-save"]
+            and not github_app_connected())
+
+
 def check_release_three(record: dict, release: str, tree: Path, started: list[str],
-                        commits: dict[str, str], placed_after: datetime | None) -> list[str]:
+                        commits: dict[str, str], placed_after: datetime | None,
+                        is_rollback: bool = False) -> list[str]:
     """Step 9, on the two- and three-account installs: `stand-up-backend --check`,
     every job started in step 8 running (read through root's own `tree`, the
     one that ran install-jobs for this release), and the per-service check for
@@ -2700,6 +2817,11 @@ def check_release_three(record: dict, release: str, tree: Path, started: list[st
     per-service check then still confirms each service is running, but does
     not demand that it restarted, since nothing was placed for it to restart
     onto.
+
+    `is_rollback`, set by `rollback_three` alone, lets a failing
+    `stand-up-backend --check` through when `accept_rollback_work_left`
+    says the only work left is `library-person-save` with no GitHub App
+    connected — see that function for why this is rollback-only.
 
     **RUNS ROOT'S OWN COPY, FROM `tree`, NEVER `agents`' CLONE.** `agents` owns
     and can rewrite its own checkout, so the administrator — who runs this —
@@ -2715,10 +2837,17 @@ def check_release_three(record: dict, release: str, tree: Path, started: list[st
     problems = []
     argv = [sys.executable, str(tree / "bin" / "stand-up-backend"),
             "--shape", shape, "--check", "--release", release, "--from", str(agents_src_dir())]
+    if commits.get(WRITE_BETTER):
+        argv += ["--commit", f"{WRITE_BETTER}={commits[WRITE_BETTER]}"]
     deadline = time.monotonic() + JOBS_WAIT_SECONDS
-    problem = run_check_until(argv, f"stand-up-backend --shape {shape} --check", deadline)
+    last_failure: list[StepFailed] = []
+    problem = run_check_until(argv, f"stand-up-backend --shape {shape} --check", deadline, last_failure)
     if problem:
-        problems.append(problem)
+        if is_rollback and last_failure and accept_rollback_work_left(
+                last_failure[0].returncode, last_failure[0].stdout or ""):
+            say("library-person-save: not configured: no GitHub App connected")
+        else:
+            problems.append(problem)
 
     home = agents_home()
     builder_root = agents_builder_root(home)
@@ -3095,7 +3224,8 @@ def rollback_three(path: Path, record: dict) -> int:
     # placement): nothing was placed, so the per-service check below must not
     # demand a restart after placement, only that each service is running.
     placed_after = placed_after_box[0] if placed_after_box else None
-    problems = check_release_three(record, old, old_tree, previously, record["clones"], placed_after)
+    problems = check_release_three(record, old, old_tree, previously, record["clones"], placed_after,
+                                   is_rollback=True)
     if problems:
         print(f"{PROG}: the rollback did not finish: {old} did not check out:\n" +
               "\n".join(f"  {p}" for p in problems), file=sys.stderr)
@@ -3301,6 +3431,51 @@ def main(argv: list[str]) -> int:
 REEXEC_MARKER = "BUILDER_UPDATE_REEXECED"
 
 
+def _reexec_has_tomllib(interpreter: str) -> bool:
+    """Whether `interpreter -I -c "import tomllib"` succeeds — the same
+    probe `bin/stand-up-backend`'s own `best_interpreter()` runs. `-I` keeps
+    it isolated from this process's own `PYTHONPATH` and site packages."""
+    try:
+        return subprocess.run([interpreter, "-I", "-c", "import tomllib"],
+                              capture_output=True, timeout=60, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _reexec_interpreter_choice() -> tuple[str, str]:
+    """`(interpreter, what was tried to find it)` for the re-exec below —
+    the second for a refusal that names it.
+
+    `BUILDER_UPDATE_ROOT_INTERPRETER` is checked before anything else, root
+    included, for a test with no such interpreter to find.
+
+    **UNDER ROOT, THE PINNED ABSOLUTE PATH ONLY — PATH IS NEVER SEARCHED.**
+    `bin/stand-up-backend`'s own `best_interpreter()` explains why: an
+    earlier PATH directory an agent can write would supply the program root
+    runs. The documented `builder-update` is run by the operator, not root,
+    so this searches PATH for the operator's own Python 3.11 or later, the
+    same names that function searches, since a standard account with no
+    administrator rights has no Homebrew and so nothing at the pinned path
+    either. Falls back to the pinned path when PATH carries none, so the
+    refusal below still names something concrete to install.
+
+    This picks the re-exec's own interpreter only; `root_interpreter()`
+    itself is unchanged and still used, pinned, for every root tool and
+    placed venv this file runs."""
+    override = os.environ.get("BUILDER_UPDATE_ROOT_INTERPRETER")
+    if override:
+        return override, override
+    pinned = root_interpreter()
+    if os.geteuid() == 0:
+        return pinned, pinned
+    for name in REEXEC_PATH_INTERPRETER_CANDIDATES:
+        found = shutil.which(name)
+        if found and _reexec_has_tomllib(found):
+            return found, found
+    names = ", ".join(REEXEC_PATH_INTERPRETER_CANDIDATES)
+    return pinned, f"{names} on PATH, or {pinned}"
+
+
 def reexec_argv(version: tuple[int, ...], argv: list[str], env: dict[str, str],
                 script: str) -> list[str] | None:
     """The argv to run this again under, or None when this interpreter will do.
@@ -3309,18 +3484,20 @@ def reexec_argv(version: tuple[int, ...], argv: list[str], env: dict[str, str],
     The documented `builder-update` runs through `#!/usr/bin/env python3`, which
     on a Mac with Homebrew's python@3.11 is Apple's 3.9.6: measured on a macOS 26
     three-account update from 0.99.38 to 0.99.39, which crashed in step 8 with
-    `ModuleNotFoundError: No module named 'tomllib'` and rolled back. So an older
-    interpreter runs this once more under `root_interpreter()`, the one root's
-    tools and every placed venv use. `REEXEC_MARKER` stops a second try when that
-    interpreter is older too; `main_entry` then refuses."""
+    `ModuleNotFoundError: No module named 'tomllib'` and rolled back. A standard
+    account with no Homebrew has no Python 3.11 at the pinned path either, only
+    its own on PATH: measured on a macOS 26 single-account rehearsal.
+    `_reexec_interpreter_choice` picks what this re-execs into. `REEXEC_MARKER`
+    stops a second try when that interpreter is older too; `main_entry` then
+    refuses."""
     if version >= (3, 11):
         return None
+    target, searched = _reexec_interpreter_choice()
     if env.get(REEXEC_MARKER):
-        raise Refused(f"this needs Python 3.11 or later, and {root_interpreter()} is older. "
+        raise Refused(f"this needs Python 3.11 or later, and {searched} is older. "
                       f"Run it as `python3.11 {script} ...`. Nothing was changed.")
-    target = root_interpreter()
     if not os.access(target, os.X_OK):
-        raise Refused(f"this needs Python 3.11 or later, and {target} is not there. "
+        raise Refused(f"this needs Python 3.11 or later, and {searched} is not there. "
                       f"Run it as `python3.11 {script} ...`. Nothing was changed.")
     return [target, script, *argv]
 

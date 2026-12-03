@@ -64,7 +64,7 @@ delay-seconds = 10
 | `[log]` | `stdout` and `stderr` paths; both optional. On a three-account install a system-scope job that runs as an account ignores them and logs to `/opt/builder/var/log/<label>.out` and `<label>.err` |
 | `[environment]` | string to string |
 | `[schedule]` | `at-load`, `every-seconds`, and `[[schedule.calendar]]` entries |
-| `[restart]` | `policy` of `always`, `on-failure` or `never`, and `delay-seconds` |
+| `[restart]` | `policy` of `always`, `on-failure` or `never`, `delay-seconds`, and `prevent-exit-status` |
 | `directories` | optional list of directories the installer creates, at mode 700, before the job first starts |
 | `prepare` | optional list of commands, each argv as a list or a table `{ run = [...], creates = "path" }`, that the installer runs in order on every real install |
 | `stop-timeout-seconds` | optional; how long the supervisor waits after asking the job to stop before it kills it |
@@ -110,6 +110,31 @@ that. A job that names an account has its directories handed to the account and 
 account, so a database or credential a step creates belongs to the account and not to root. `prepare`
 needs a `working-directory`. A step with no working directory would run wherever the installer was
 invoked from.
+
+### restart.prevent-exit-status
+
+```toml
+[restart]
+policy = "always"
+prevent-exit-status = [78]
+```
+
+`prevent-exit-status` names exit codes that must not trigger a restart, for the case `policy` alone
+cannot express: an exit that is not a crash but a configuration refusal only an operator can fix, which
+`policy = "always"` would otherwise restart forever. Each entry is a whole number from 1 to 255, with no
+duplicates; the parser refuses anything else. It renders on systemd as `RestartPreventExitStatus=`, the
+codes space-separated, and only when the list is non-empty, so a declaration that never sets it renders
+exactly as it did before this field existed. It has no meaning when `policy` is `never`, and is refused
+there, the same restriction `delay-seconds` carries.
+
+The Library sets it to `[78]` (`EX_CONFIG`), the code `serve.sh` exits on a store it refuses to serve
+because the permissions on it are wrong — a 2026-11-29 Debian install hit this with the Library's store
+made group-readable, and the unit restarted every 30 seconds forever until stopped by hand.
+
+launchd has no per-exit-code equivalent: `policy` renders as `KeepAlive` and `delay-seconds` as
+`ThrottleInterval`, and that is the whole of what it reads. A job exiting with a code in
+`prevent-exit-status` is restarted on macOS the same as any other exit, throttled by `delay-seconds`
+if the declaration sets one. Nothing here invents a launchd mechanism to close that gap.
 
 ### stop-timeout-seconds
 

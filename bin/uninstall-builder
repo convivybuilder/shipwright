@@ -45,6 +45,10 @@ linked:
   `~/.local/state/builder-backup` are found without a hand-kept list; the
   Library's store and the backups are held out of the automatic set and asked
   about separately, below.
+- **The run register's socket.** Stopping `run-register-api`'s job (above)
+  does not remove the socket it bound at `{home}/.local/run/run-register-api.sock`
+  (`agent-platform`'s own `bin/run-register-api`); removed separately, and
+  only when it is still a socket.
 - **Deploy areas.** `bin/install-backend`'s own `REPOSITORIES` and
   `COMPONENTS`, plus `bin/install-payload`'s own payload repository name,
   give the exact directories under `~/.local/deploy` (and, for the LLM
@@ -212,12 +216,14 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import traceback
+import unicodedata
 from collections import namedtuple
 from pathlib import Path
 
@@ -240,27 +246,72 @@ class Refused(Exception):
 # `tools/jobs/declaration.py` NEEDS 3.11'S `tomllib`, imported the moment
 # this loads itself and every sibling installer below (see `_load`, just
 # past the reexec this guards). `payload/bin/builder-update`'s own
-# `reexec_argv`/`ROOT_INTERPRETERS` run this same check for the same
+# `reexec_argv`/`root_interpreter()` run this same check for the same
 # reason, before its own step 8 imports `tools/jobs/declaration`: on a Mac,
-# `python3` is Apple's 3.9.6 even for the operator, and Homebrew installs
-# only `python3.11`, never a bare `python3` pointing at it. Measured: `sudo
-# python3 bin/uninstall-builder --dry-run` on a macOS 26 three-account
-# install crashed at import with `ModuleNotFoundError: No module named
-# 'tomllib'`, and `payload/docs/after-installing.md`'s own documented
-# `python3 ~/src/shipwright/bin/uninstall-builder` crashes the same way.
+# `python3` is Apple's 3.9.6 even for the operator. Measured: `sudo python3
+# bin/uninstall-builder --dry-run` on a macOS 26 three-account install
+# crashed at import with `ModuleNotFoundError: No module named 'tomllib'`,
+# and `payload/docs/after-installing.md`'s own documented `python3
+# ~/src/shipwright/bin/uninstall-builder` crashes the same way on a
+# single-account install with no Python 3.11 anywhere on PATH either —
+# measured on a macOS 26 single-account rehearsal, by a standard account
+# with no administrator rights and no Homebrew, whose own Python 3.11,
+# installed per install-mac.md with `uv python install 3.11`, sits on PATH
+# rather than at the pinned path below.
 REEXEC_MARKER = "BUILDER_UNINSTALL_REEXECED"
 ROOT_INTERPRETERS = {"darwin": "/opt/homebrew/bin/python3.11", "linux": "/usr/bin/python3"}
+# Searched, in order, for a non-root caller's own Python 3.11 or later — the
+# same names `bin/stand-up-backend`'s own `best_interpreter()` searches for
+# a non-root caller.
+PATH_INTERPRETER_CANDIDATES = ("python3.11", "python3.12", "python3.13", "python3.14")
+
+
+def _has_tomllib(interpreter: str) -> bool:
+    """Whether `interpreter -I -c "import tomllib"` succeeds — the same
+    probe `bin/stand-up-backend`'s own `best_interpreter()` runs. `-I` keeps
+    it isolated from this process's own `PYTHONPATH` and site packages."""
+    try:
+        return subprocess.run([interpreter, "-I", "-c", "import tomllib"],
+                              capture_output=True, timeout=60, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _reexec_interpreter_choice() -> tuple[str, str]:
+    """`(interpreter, what was tried to find it)` — the second for a
+    refusal that names it.
+
+    `BUILDER_UNINSTALL_ROOT_INTERPRETER` is checked before anything else,
+    root included, for a test with no such interpreter to find.
+
+    **UNDER ROOT, THE PINNED ABSOLUTE PATH ONLY — PATH IS NEVER SEARCHED.**
+    `bin/stand-up-backend`'s own `best_interpreter()` explains why: an
+    earlier PATH directory an agent can write would supply the program root
+    runs. A non-root caller — the single-account shape, which never runs
+    this under `sudo` — instead searches PATH for its own Python 3.11 or
+    later, the same names that function searches, since a standard account
+    with no administrator rights has no Homebrew and so nothing at the
+    pinned path either. Falls back to the pinned path when PATH carries
+    none, so the refusal below still names something concrete to install.
+    """
+    override = os.environ.get("BUILDER_UNINSTALL_ROOT_INTERPRETER")
+    if override:
+        return override, override
+    pinned = ROOT_INTERPRETERS["darwin" if sys.platform == "darwin" else "linux"]
+    if os.geteuid() == 0:
+        return pinned, pinned
+    for name in PATH_INTERPRETER_CANDIDATES:
+        found = shutil.which(name)
+        if found and _has_tomllib(found):
+            return found, found
+    names = ", ".join(PATH_INTERPRETER_CANDIDATES)
+    return pinned, f"{names} on PATH, or {pinned}"
 
 
 def reexec_interpreter() -> str:
-    """The interpreter `reexec_argv` runs this again under: the same ones
-    `payload/bin/builder-update`'s own `root_interpreter()` pins, so a
-    reader never has two answers for "what does this reexec into" on the
-    same machine. Overridable the way that function's own
-    `BUILDER_UPDATE_ROOT_INTERPRETER` is, for a test with no such
-    interpreter to find."""
-    key = "darwin" if sys.platform == "darwin" else "linux"
-    return os.environ.get("BUILDER_UNINSTALL_ROOT_INTERPRETER") or ROOT_INTERPRETERS[key]
+    """The interpreter `reexec_argv` runs this again under. See
+    `_reexec_interpreter_choice` for how it is picked."""
+    return _reexec_interpreter_choice()[0]
 
 
 def reexec_argv(version: tuple[int, ...], argv: list[str], env: dict[str, str],
@@ -280,19 +331,20 @@ def reexec_argv(version: tuple[int, ...], argv: list[str], env: dict[str, str],
     """
     if version >= (3, 11):
         return None
-    target = reexec_interpreter()
+    target, searched = _reexec_interpreter_choice()
     if env.get(REEXEC_MARKER):
         raise Refused(
-            f"this needs Python 3.11 or later, and {target} is older or missing. Install "
+            f"this needs Python 3.11 or later, and {searched} is older or missing. Install "
             f"Python 3.11 or later and run this as `python3.11 {script} ...`. Nothing "
             f"was removed."
         )
     if not os.access(target, os.X_OK):
         raise Refused(
             f"this needs Python 3.11 or later for tomllib, and this is "
-            f"{version[0]}.{version[1]}, with no Python 3.11 or later at {target} either. "
-            f"Install Python 3.11 or later (on a Mac: `brew install python@3.11`) and run "
-            f"this as `python3.11 {script} ...`. Nothing was removed."
+            f"{version[0]}.{version[1]}, with no Python 3.11 or later at {searched} either. "
+            f"Install Python 3.11 or later (on a Mac: `brew install python@3.11`, or "
+            f"`uv python install 3.11`) and run this as `python3.11 {script} ...`. Nothing "
+            f"was removed."
         )
     return [target, "-I", script, *argv]
 
@@ -352,6 +404,14 @@ rm = _load("builder_uninstall_register_mcp", REPO / "bin" / "register-mcp")
 ib = _load("builder_uninstall_install_backend", REPO / "bin" / "install-backend")
 su = _load("builder_uninstall_stand_up_backend", REPO / "bin" / "stand-up-backend")
 pa = _load("builder_uninstall_provision_accounts", REPO / "bin" / "provision-accounts")
+# `KB_DOCUMENT_API_LABEL`, `KB_DOCUMENT_SOCKET_DIR` and `LAUNCHD_SYSTEM_DIR`:
+# the document service's own label, socket directory and the macOS system
+# directory its LaunchDaemon lives in, read off `bin/install-document-
+# service`'s own sibling rather than kept as a second copy. Safe to load
+# eagerly, like every other sibling above: it does no work and no path
+# check at import time, only function and class definitions (see its own
+# module docstring).
+moa = _load("builder_uninstall_migrate_orient_account", REPO / "bin" / "migrate-orient-account")
 
 AGENTS = su.AGENTS
 REVIEWERS = next(name for name in pa.SERVICE_ACCOUNTS if name != AGENTS)
@@ -1086,6 +1146,78 @@ def orient_removal_plan(account_system: pa.System, platform: str, jobs_dir: Path
     return orient_jobs, orient_templates, orient_home, orient_state, orient_deploy, orient_ids
 
 
+# --------------------------------------------------------------------------
+# The document service: stop and remove what `bin/install-document-service`
+# installs on the two- and three-account shapes, macOS only.
+# --------------------------------------------------------------------------
+
+
+def document_service_plist_path(system_dir: str | None) -> str:
+    """Where `bin/install-document-service`'s own `install_document_service`
+    (in `bin/migrate-orient-account`, loaded above as `moa`) wrote the
+    document service's LaunchDaemon: `KB_DOCUMENT_API_LABEL` under
+    `system_dir`, the same `--system-dir` override `system_job_unit_paths`
+    takes for a test with no real `/Library/LaunchDaemons` to write,
+    defaulting to that same `LAUNCHD_SYSTEM_DIR` otherwise."""
+    directory = system_dir or moa.LAUNCHD_SYSTEM_DIR
+    return f"{directory}/{moa.KB_DOCUMENT_API_LABEL}.plist"
+
+
+def remove_document_service(platform: str, system_dir: str | None, dry_run: bool,
+                             left: list[tuple[str, str]], removed: list[str],
+                             run=subprocess.run) -> None:
+    """Stop and remove the document service, which `bin/install-document-
+    service` installs on macOS alone: its LaunchDaemon, booted out of the
+    system domain the same identity-checked way `stop_system_job` boots out
+    the Library's and Orient's own system units — a mismatch between what
+    launchd has loaded for the label and the plist this run is about to
+    remove is left running and named, rather than guessed at — and its
+    socket directory, `KB_DOCUMENT_SOCKET_DIR`. Nothing on Linux: the
+    document service has no Linux shape (see `bin/install-document-
+    service`'s own module docstring).
+
+    Its staged plist and code live under the agents account's own home,
+    already covered by that account's removal; this is only the two paths
+    outside any account's home that `install_document_service` itself
+    placed as root: the socket directory `ensure_document_socket_dir`
+    creates, and the live plist copy it writes into the system domain.
+
+    `KB_DOCUMENT_SOCKET_DIR` is read off `moa` at call time, never bound as
+    a default argument, so a test can monkeypatch it the same way it
+    monkeypatches `ub.default_confirm`, with no real `/var/db` to write.
+    """
+    if platform != "macos":
+        return
+    plist_path = document_service_plist_path(system_dir)
+    socket_dir = str(moa.KB_DOCUMENT_SOCKET_DIR)
+    if dry_run:
+        if os.path.lexists(plist_path):
+            print(f"  would stop and remove job unit: {moa.KB_DOCUMENT_API_LABEL} ({plist_path})")
+        if os.path.lexists(socket_dir):
+            print(f"  would remove: {socket_dir}")
+        return
+    if shutil.which("launchctl"):
+        loaded = loaded_launchd_system_path(moa.KB_DOCUMENT_API_LABEL, run)
+        if loaded is not None:
+            if os.path.realpath(loaded) != os.path.realpath(plist_path):
+                left.append((moa.KB_DOCUMENT_API_LABEL,
+                             f"launchd has {loaded} loaded for this label, not the file "
+                             f"this uninstall is removing; left running"))
+            else:
+                # Tolerates "not loaded" (a non-zero exit) the same way
+                # `install_document_service`'s own bootout before a
+                # reinstall already tolerates it, with `check=False` — but
+                # is only called once something IS loaded for this label, so
+                # an install that never bootstrapped it is left without
+                # comment, the same as `stop_system_job`'s own rule.
+                run(["launchctl", "bootout", f"system/{moa.KB_DOCUMENT_API_LABEL}"],
+                    capture_output=True, check=False)
+    if remove_path(Path(plist_path), left):
+        removed.append(plist_path)
+    if remove_path(Path(socket_dir), left):
+        removed.append(socket_dir)
+
+
 def unsafe_home_subdir(home: str, name: str) -> str | None:
     """Whether `{home}/{name}` — the one ancestor every one of the agents
     account's, the Library's and Orient's own state, deploy and
@@ -1768,6 +1900,43 @@ def apply_knowledge_index_plan(home: str, dry_run: bool, left: list[tuple[str, s
 
 
 # --------------------------------------------------------------------------
+# run-register-api's own socket: stopping its job (above) removes the unit,
+# never the socket file agent-platform's bin/run-register-api bound at
+# Path.home()/".local"/"run"/"run-register-api.sock".
+# --------------------------------------------------------------------------
+
+RUN_REGISTER_API_SOCKET_REL = os.path.join(".local", "run", "run-register-api.sock")
+
+
+def apply_run_register_socket_plan(home: str, dry_run: bool, left: list[tuple[str, str]],
+                                     removed: list[str]) -> None:
+    """Remove `{home}/.local/run/run-register-api.sock`, only when it IS a
+    socket (`stat.S_ISSOCK`), confirmed by `lstat` so a symlink there is
+    never followed, and never removed either — left and named, the same
+    way `remove_path` refuses one. Anything else at that name — a regular
+    file, say — is left and named too, rather than guessed at as safe to
+    take. `{home}/.local/run` itself is left alone either way: an empty
+    directory is out of scope.
+    """
+    path = Path(home) / RUN_REGISTER_API_SOCKET_REL
+    try:
+        st = path.lstat()
+    except OSError:
+        return
+    if stat.S_ISLNK(st.st_mode):
+        left.append((str(path), "it is a symlink; refusing to remove through it"))
+        return
+    if not stat.S_ISSOCK(st.st_mode):
+        left.append((str(path), "is not a socket this install would have bound; left in place"))
+        return
+    if dry_run:
+        print(f"  would remove: {path}")
+        return
+    if remove_path(path, left):
+        removed.append(str(path))
+
+
+# --------------------------------------------------------------------------
 # The machine-wide instruction file bin/install-payload placed from this
 # release's own deploy area, compared and removed before that area goes.
 # --------------------------------------------------------------------------
@@ -2056,6 +2225,35 @@ def apply_payload_skills(payload_area: Path | None, skills_dir: Path, dry_run: b
 # MCP registrations.
 # --------------------------------------------------------------------------
 
+# What a terminal would act on rather than print: CSI and OSC sequences, the
+# two-byte escapes (`ESC 7`, `ESC 8`), character-set selections (`ESC ( B`), and
+# any other C0 or C1 control character. The CLI's own output carries these even
+# when nothing is wrong (a measured `claude mcp remove` printed cursor-save and
+# screen-mode sequences around "Removed MCP server kb"), and on the two- and
+# three-account shapes the `claude` that prints it lives in the agents home, so
+# what it prints is that account's to choose.
+_TERMINAL_CONTROL = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[()][0-9A-Za-z]|[ -~])"
+    r"|[\x00-\x1f\x7f-\x9f]")
+CLI_CAUSE_LIMIT = 200
+
+
+def cli_cause(text: str) -> str:
+    """The last line of the CLI's output that still says something once every
+    terminal control sequence is stripped, cut to `CLI_CAUSE_LIMIT` characters,
+    for the left-in-place reason the administrator reads in their terminal.
+    Empty when no such line remains."""
+    # Unicode format characters (category Cf) go too: the bidi overrides among
+    # them (U+202E and its kin) reorder how a terminal draws the rest of the line.
+    lines = ["".join(c for c in _TERMINAL_CONTROL.sub("", line)
+                     if unicodedata.category(c) != "Cf").strip()
+             for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    if not lines:
+        return ""
+    last = lines[-1]
+    return last if len(last) <= CLI_CAUSE_LIMIT else last[:CLI_CAUSE_LIMIT - 1] + "…"
+
 
 def apply_mcp_plan(deploy: Path, dry_run: bool, left: list[tuple[str, str]],
                     removed: list[str]) -> None:
@@ -2071,13 +2269,26 @@ def apply_mcp_plan(deploy: Path, dry_run: bool, left: list[tuple[str, str]],
             print(f"  would remove MCP registration: {item['name']}")
         return
     cli = rm.claude_cli()
+    # `claude` refuses with EACCES ("Can't read the current directory") when
+    # its cwd is unreadable to it, which is the administrator's working
+    # directory this process inherits inside `agents_home_steps`'s dropped-
+    # privilege child. Path.home() is the home whose registrations are being
+    # cleared and is always readable by the account running this call.
+    home_dir = str(Path.home())
     for item in present:
+        # errors="replace": bytes that are not valid text would otherwise raise
+        # UnicodeDecodeError here and end the uninstall partway, and the
+        # `claude` this runs is the agents account's own on the two- and
+        # three-account shapes.
         done = subprocess.run([cli, "mcp", "remove", item["name"], "-s", "user"],
-                              capture_output=True, text=True, check=False, timeout=120)
+                              capture_output=True, text=True, errors="replace",
+                              check=False, timeout=120, cwd=home_dir)
         still = rm.registered_servers().get(item["name"])
         if still is not None:
+            line = cli_cause(done.stderr) or cli_cause(done.stdout)
+            cause = f"; {line}" if line else ""
             left.append((item["name"], f"`claude mcp remove` did not clear it "
-                                       f"(exit {done.returncode})"))
+                                       f"(exit {done.returncode}){cause}"))
         else:
             removed.append(f"MCP registration: {item['name']}")
 
@@ -2175,6 +2386,7 @@ def main_single_account(args: argparse.Namespace) -> int:
     apply_builder_update_state_plan(state, args.dry_run, left, removed)
 
     apply_knowledge_index_plan(home, args.dry_run, left, removed)
+    apply_run_register_socket_plan(home, args.dry_run, left, removed)
 
     if args.dry_run:
         print(f"\n{PROG}: dry run; nothing was changed")
@@ -2358,6 +2570,13 @@ def main_two_account(args: argparse.Namespace, prefix: str,
         left.extend(orient_left)
         removed.extend(orient_removed)
 
+    # THE DOCUMENT SERVICE, STILL ROOT'S, FOR THE SAME REASON THE LIBRARY'S
+    # AND ORIENT'S OWN SYSTEM UNITS ARE: stopping and removing a system-scope
+    # LaunchDaemon needs root regardless of which account it serves. Run
+    # early, like the two blocks above, so a rerun this install's own
+    # non-empty-home refusal forces still finds and removes it.
+    remove_document_service(platform, args.system_dir, args.dry_run, left, removed)
+
     def agents_home_steps() -> tuple[list[tuple[str, str]], list[str]]:
         """Everything the single-account shape removes, reused verbatim and
         pointed at the agents home, the same way `main_three_account`'s own
@@ -2384,6 +2603,7 @@ def main_two_account(args: argparse.Namespace, prefix: str,
                          args.keep_data, inner_left, inner_removed)
         apply_builder_update_state_plan(state, args.dry_run, inner_left, inner_removed)
         apply_knowledge_index_plan(agents_home, args.dry_run, inner_left, inner_removed)
+        apply_run_register_socket_plan(agents_home, args.dry_run, inner_left, inner_removed)
         remove_agents_install_jobs_record(agents_home, state, args.dry_run, inner_left, inner_removed)
         return inner_left, inner_removed
 
@@ -2612,6 +2832,13 @@ def main_three_account(args: argparse.Namespace, prefix: str,
         left.extend(orient_left)
         removed.extend(orient_removed)
 
+    # THE DOCUMENT SERVICE, STILL ROOT'S, FOR THE SAME REASON THE LIBRARY'S
+    # AND ORIENT'S OWN SYSTEM UNITS ARE, and once regardless of how many
+    # entity pairs there are: it is installed once per machine, never once
+    # per entity. Run early, like the two blocks above, so a rerun this
+    # install's own non-empty-home refusal forces still finds and removes it.
+    remove_document_service(platform, args.system_dir, args.dry_run, left, removed)
+
     # The detailed, per-step cleanup below (jobs, deploy areas, linked
     # commands, MCP registrations, the knowledge index) is the single-entity
     # shape's own: `place`, `link` and `register` run only as the literal
@@ -2673,6 +2900,7 @@ def main_three_account(args: argparse.Namespace, prefix: str,
                              args.keep_data, inner_left, inner_removed)
             apply_builder_update_state_plan(state, args.dry_run, inner_left, inner_removed)
             apply_knowledge_index_plan(agents_home, args.dry_run, inner_left, inner_removed)
+            apply_run_register_socket_plan(agents_home, args.dry_run, inner_left, inner_removed)
             remove_agents_install_jobs_record(agents_home, state, args.dry_run, inner_left, inner_removed)
             return inner_left, inner_removed
 

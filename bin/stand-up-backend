@@ -507,6 +507,14 @@ STEPS = (
         # omitting any of them skips this step's real run and says so, since
         # the Library refuses every person-save until they are placed, Orient-
         # signed or Deck-signed — this never stops the rest of the chain.
+        #
+        # **A REPORTING MODE NEVER RUNS THIS TOOL WHEN NO GITHUB APP IS
+        # CONNECTED** (`run_step`'s own `github_app_connected()` check, before
+        # this mapping is ever read): `--as-library --check` reads the six
+        # entries back regardless of whether an App exists to place them
+        # from, so on an install made with `--no-github-app` it would report
+        # every one missing — not this install's work left, but work the
+        # operator has not reached yet.
         "modes": {"dry-run": "--check", "check": "--check", "status": "--check"},
         "work_left_modes": ("dry-run", "check", "status"),
         "needs_311": True,
@@ -1627,6 +1635,49 @@ def orient_key_operator() -> str:
     return operator
 
 
+def load_connect_github():
+    """bin/connect-github, loaded for `require_app()` alone — the same way
+    `bin/place-person-save`'s own `load_gate()` loads `github-gate`.
+
+    **`importlib` IS IMPORTED HERE, NEVER AT MODULE LEVEL.** This process has
+    to start under whatever Python the operator has, which can be older than
+    3.11; `connect-github` itself needs no `tomllib`, but a module-level
+    `import importlib` in this file is what a prior regression looked like
+    (commit d874f0ea), so `tools/test_stand_up_backend.py` now flags one on
+    sight, and this keeps the import local rather than arguing the point.
+    """
+    import importlib.machinery
+    import importlib.util
+    path = REPO / "bin" / "connect-github"
+    loader = importlib.machinery.SourceFileLoader("connect_github", str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("connect_github", loader))
+    loader.exec_module(module)
+    return module
+
+
+def github_app_connected(home: Path | None = None) -> bool:
+    """Whether the operator has connected a GitHub App, by `connect-github`'s
+    own test (`require_app()`) — reused rather than reinvented, since that is
+    the one place this install's App credential is already checked for.
+
+    **THE OPERATOR IS `orient_key_operator()`'S OWN RESOLUTION**, default
+    `home=None`: this process's own login, or `SUDO_USER`'s under root. Its
+    refusal (root with no `SUDO_USER`) is this function's too, which
+    `run_step` reports as `library-person-save`'s own refusal, the same way
+    it already does for `orient_key_operator()`'s callers. `home` is given
+    directly only by this file's own tests, against a fixture directory
+    rather than the real operator's.
+    """
+    if home is None:
+        home = Path(pwd.getpwnam(orient_key_operator()).pw_dir)
+    gh = load_connect_github()
+    try:
+        gh.require_app(home)
+    except gh.Refused:
+        return False
+    return True
+
+
 def root_make_orient_statement_key(args, mode: str | None) -> tuple[list[str], list[str]]:
     """The root-run statement-key command, and the arguments a person reads for it.
 
@@ -1810,7 +1861,27 @@ def run_step(step: dict, args, mode: str | None, best: str | None) -> dict:
     The exit code is kept rather than translated: the four tools share one
     convention (0 did it, 1 work left, 2 refused) and a caller here needs to
     tell a refusal from a report.
+
+    **`library-person-save` IN A REPORTING MODE NEVER RUNS ITS TOOL WHEN NO
+    GITHUB APP IS CONNECTED.** `place-person-save --as-library --check` reads
+    the six entries back whether or not an App exists to place them from, so
+    on an install made with `--no-github-app` it reports every one missing —
+    work the operator cannot do until they connect an App, not work this
+    install left undone. This counts the step done instead, naming why,
+    before `launch()` ever builds that command. A real run already handles
+    this: given none of `--root-ca`, `--app-key` or `--app-config`,
+    `root_place_person_save` passes only `--as-library`, which skips cleanly
+    on its own (exit 0).
     """
+    if step["name"] == "library-person-save" and mode is not None:
+        try:
+            connected = github_app_connected()
+        except Refused as exc:
+            return {"step": step, "argv": None, "code": 2, "stdout": "",
+                    "stderr": str(exc), "unrunnable": True}
+        if not connected:
+            return {"step": step, "argv": None, "code": 0, "stdout": "",
+                    "stderr": "not configured: no GitHub App connected", "unrunnable": False}
     try:
         full, shown = launch(step, args, mode, best)
     except Refused as exc:

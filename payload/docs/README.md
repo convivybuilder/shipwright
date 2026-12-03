@@ -8,9 +8,24 @@ An AI agent is an AI model, such as Claude, given a role and the tools it may us
 on a task. The steward is the first one you meet, and it explains each part of Builder when your
 work reaches it, so you can start without having written a program before.
 
-Builder is free and open source, under the Apache 2.0 licence. Its current release is 0.8.0,
-published on 2026-11-26, and [Installing Builder](installing.md) takes you through installing it.
+Builder is free and open source, under the Apache 2.0 licence. Its current release is 0.8.1,
+published on 2026-11-27, and [Installing Builder](installing.md) takes you through installing it.
 The rest of this site describes Builder as it is designed to work.
+
+## New in 0.8.1
+
+0.8.1 fixes reviews on the three-account install, which 0.8.0 refused every time, and makes a few
+smaller changes the [release notes](release-notes.md) list.
+
+- **Do not update a two- or three-account install to 0.8.1 with `builder-update`.** The update
+  rolls back and cannot finish rolling back; the next release fixes both. A fresh install of 0.8.1
+  does not run the update, so it is not affected, and neither is a single-account install.
+- **Reviews work again on a three-account install.** Builder now records the GitHub account the
+  approver App is installed on, so each review can be posted.
+- **Each review starts with a one-line summary** of its verdict, the commit reviewed and the round
+  of review it was.
+- **`github-gate --ruleset` prints a rule that only an owner of your GitHub organisation may merge
+  into `main`**, and `github-gate --check` confirms it is there.
 
 ## New in 0.8.0
 

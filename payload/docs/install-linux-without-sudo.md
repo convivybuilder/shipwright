@@ -7,8 +7,9 @@ shorter.
 
 These steps were run on Debian 12, in a container, by an account that could not use `sudo`
 (`sudo -l -U <the account>` answered `is not allowed to run sudo`), except where a step says it was
-not run. A container is an isolated Linux system running inside another machine. Ubuntu has not
-been tested on this path.
+not run. A container is an isolated Linux system running inside another machine. On 2026-12-01 the
+same steps, with `gnupg` added, were run on Ubuntu 24.04 the same way, followed by an update and the
+uninstaller.
 
 **The one-command install still names `git` and Python 3.11 as missing here**, since its own
 `apt-get install` step needs `sudo`, which this account does not have; [Installing Builder's
@@ -26,7 +27,7 @@ first:
 
 ```
 apt-get update
-apt-get install git zsh lsof tmux curl python3-venv acl bubblewrap socat
+apt-get install git zsh lsof tmux curl python3-venv acl bubblewrap socat gnupg
 ```
 
 Run both as root. The Debian test machine had `git` already and installed the rest with that
@@ -35,7 +36,9 @@ as `python3-venv`, since Debian 12's own `python3` is 3.11 or later already; on 
 `apt-cache depends python3-venv` listed `python3.11-venv`, which it depends on and installs.
 `bubblewrap` and `socat` are what a dispatched session's sandbox needs; without them a session
 refuses to start with `sandbox required but unavailable`, naming whichever of the two is still
-missing.
+missing. `gnupg` provides `gpg`, which Orient uses to check that each commit it deploys is a merge
+GitHub signed. A clean Debian 12 or Ubuntu 24.04 has only `gpgv`, and without `gpg`
+`provision-backend --no-install` stops, names `gpg` as missing and says to install `gnupg`.
 
 So that the account's services keep running after it logs out, the administrator also runs this as
 root, with the account name checked first:

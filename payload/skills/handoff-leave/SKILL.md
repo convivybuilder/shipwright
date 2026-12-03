@@ -15,9 +15,17 @@ handoff to the next session, not a deliverable.
 
 Run this. It creates the directory and prints its absolute path:
 
+```bash
+/bin/bash -c 'crew=$(agentctl crew resolve 2>/dev/null) || crew=$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" | tr "[:upper:]" "[:lower:]"); agentctl session-dir --product "$crew"'
 ```
-agentctl session-dir --product "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
-```
+
+The directory is named after the crew, not the repository. `agentctl crew resolve` reads
+this session's tmux session name and prints the crew's registered name. A crew whose
+home is a folder inside a repository shares that repository's toplevel with its sibling
+crews, so a directory named after the repository would let a later `/handoff-pickup`
+resume from a sibling's handoff. When `agentctl crew resolve` exits non-zero (outside
+tmux, no registered crew for this session, the registry unreadable, or an `agentctl`
+too old to have the command), the line falls back to the repository's toplevel name.
 
 Write `handoff.md` inside the directory it printed. **Do NOT compose the directory
 name yourself, and do NOT infer the local time** — a `co` session that did exactly
@@ -176,10 +184,11 @@ it to end rather than write as you.
 Once `handoff.md` is complete on disk (after the two release sections above, so it
 carries their lines), record a copy in the Library. The copy is Archive memory other
 crews' searches can reach, and `/handoff-pickup` reports whether the handoff it resumes
-from was recorded. Work out the crew name first:
+from was recorded. Work out the crew name first, the same way "Where to write" named
+the directory:
 
 ```bash
-/bin/bash -c 'if [ -n "$TMUX" ]; then tmux display-message -p "#S" 2>/dev/null; else basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"; fi | tr "[:upper:]" "[:lower:]"'
+/bin/bash -c 'agentctl crew resolve 2>/dev/null || basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" | tr "[:upper:]" "[:lower:]"'
 ```
 
 Then call the ops tool `signal_log` with:

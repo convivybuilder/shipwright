@@ -17,41 +17,43 @@ not need to have written a program before.
   machine in the cloud, or a Mac left plugged in.
 - **A terminal you are comfortable opening** on each machine. A terminal is a window where you type
   commands, and on a Mac the application is called Terminal.
-- **An account of your own on each machine.** This release installs only the single-account shape,
-  which runs Builder on the server as one account, yours; Deck runs on the laptop as your account
-  there. The three-account install, which comes in a later release, runs Builder on the server under
-  two accounts of its own and needs the server's administrator password to create them. Both are
-  explained under Install, below.
+- **An account of your own on each machine.** The single-account shape, the default, runs Builder
+  on the server as one account, yours; Deck runs on the laptop as your account there. The
+  two-account install runs Builder on the server under one account of its own, and the
+  three-account install under two, and both need the server's administrator password to create
+  them. All three are explained under Install, below.
 - **Claude Code, signed in to your Claude account.** Claude Code is the program that lets you talk
   with Claude, an AI model, in a terminal. Every Builder session is a conversation with Claude in a
   terminal.
 - **A GitHub account, for the three-account install**, which keeps its merge gate on GitHub. GitHub
   is a website that stores a project's files and history, and the merge gate is the rule that a
-  change must pass review before it is accepted. The single-account install can start without a
-  GitHub account.
+  change must pass review before it is accepted. The single-account and two-account installs can
+  start without a GitHub account.
 
-On the three-account install, Homebrew installs anything else Builder needs; Homebrew is a free
-program for the Mac that installs other programs. The single-account install names anything missing
-for you to install. [What you need](what-you-need.md) covers the rest: the machine that keeps
-working while your laptop is shut, the accounts Builder acts through, and where the apps you build
-can live.
+On the two-account and three-account installs, Homebrew installs anything else Builder needs;
+Homebrew is a free program for the Mac that installs other programs. The single-account install
+installs most of the rest itself and names what it cannot. [What you need](what-you-need.md) covers
+everything else: the machine that keeps working while your laptop is shut, the accounts Builder acts
+through, and where the apps you build can live.
 
 ## Install
 
 Builder installs from a terminal with one command, which [Installing Builder](installing.md#the-one-command)
 gives along with a Homebrew route for a Mac, and you name the install's shape as you run it. The shape decides which user
-account on the server Builder runs as, and there are two.
+account on the server Builder runs as, and there are three.
 
 - **The three-account install** creates two accounts, `agents`, which runs Builder, and `reviewers`,
   which runs the agents that review a change, and asks you to turn on Remote Login for `agents` if
   it is off. Remote Login is the Mac setting that allows a login over SSH, which the next section
   uses. The install puts everything Builder owns under one folder in the `agents` account,
   `~/builder` unless you choose another. In a path, `~` stands for an account's home folder.
+- **The two-account install** creates `agents` alone, which runs Builder and also the agents that
+  review a change, so the account that writes a change is the one that reviews it.
 - **The single-account install** creates no account and puts `~/builder` in your own account.
 
-Today the single-account install is the only shape built, and [Installing Builder](installing.md)
-gives its steps. Once the three-account install is built, choose it when you have the administrator
-password, because it keeps the agents away from your own files and credentials. The first install
+[Installing Builder](installing.md) gives the steps for each shape. Choose the three-account install
+when you have the administrator password, because it keeps the agents away from your own files and
+credentials, and read [What does not work yet](install-status.md) first. The first install
 names the folder where you meet the steward. [One account vs. multiple
 accounts on the server](accounts-on-the-server.md) says how the shapes differ, and why the
 three-account install does not run Builder as you.

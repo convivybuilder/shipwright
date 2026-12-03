@@ -41,13 +41,13 @@ which prints two paths under `~/.local/bin`. Those two lines are how you know th
 **What each command does:**
 
 1. `provision-backend` installs the system packages Builder needs: `zsh`, `lsof`, `tmux`, `curl`,
-   Python 3.11, Python's venv support, `getfacl` from the `acl` package, and `bubblewrap` and
+   `gnupg`, Python 3.11, Python's venv support, `getfacl` from the `acl` package, and `bubblewrap` and
    `socat`, which a dispatched session's sandbox needs. It checks each one by running it, and
    changes nothing that is already present.
 2. `install-payload` puts the steward, its skills and your knowledge repository in place. On a
    first install, it names the folder where you meet the steward as it places the steward there.
 3. `stand-up-backend --shape single --seed-registry --activate` installs Builder as your own account,
-   which is the only shape built so far. `--seed-registry` starts your projects registry, the list
+   the single-account shape, which is the one these steps install. `--seed-registry` starts your projects registry, the list
    of your projects, from Builder's seed, because the source repositories carry the registry of the
    crews that build Builder, which is not yours. It writes `operator.json`, the file that names
    you as the operator, into the settings folder `~/.config/convivy`, unless you already have one.

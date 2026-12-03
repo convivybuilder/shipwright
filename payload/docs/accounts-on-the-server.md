@@ -8,8 +8,8 @@ session puts to work on a task. How many machines you install Builder on is a se
 [How many machines Builder runs on](where-everything-runs.md) covers.
 
 The install never moves you from one shape to another by itself: when the three-account install
-cannot complete, it stops and says what it lacked. This release installs the single-account and
-two-account shapes; the three-account install comes in a later release.
+cannot complete, it stops and says what it lacked. This release installs all three shapes;
+[What does not work yet](install-status.md) lists what each has and has not been seen doing.
 
 ## The single-account install
 
@@ -49,8 +49,8 @@ request for a path under `projects/` in your knowledge repository, and it carrie
 items and for a missing tool as well.
 
 **If you can get administrator rights, the two-account install separates `agents` from your own
-account; the three-account install, which also keeps review separate, comes later.** You install
-the single-account shape whether or not you have the administrator password.
+account, and the three-account install also keeps review separate.** Without the administrator
+password, install the single-account shape.
 [Installing Builder](installing.md#which-install-is-yours) says which route fits your machine. On
 Debian or Ubuntu with an account that can use `sudo`, that route's first command runs Builder's
 checked-out code as root, once, and [Before you start](installing.md#before-you-start) says so

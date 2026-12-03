@@ -35,7 +35,10 @@ Do exactly what `/handoff-leave` does, with one change: note the absolute direct
 `agentctl session-dir` prints, because step 2 must hand that exact path to
 `co-rollover`.
 
-    agentctl session-dir --product "$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
+    /bin/bash -c 'crew=$(agentctl crew resolve 2>/dev/null) || crew=$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)" | tr "[:upper:]" "[:lower:]"); agentctl session-dir --product "$crew"'
+
+This is `/handoff-leave`'s own line, which names the directory after the crew and falls
+back to the repository's toplevel name when `agentctl crew resolve` exits non-zero.
 
 Write `handoff.md` inside that directory, following `/handoff-leave`'s section
 structure. It must be on disk before the next step, because `co-rollover` refuses to

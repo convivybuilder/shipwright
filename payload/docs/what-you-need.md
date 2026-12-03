@@ -18,30 +18,31 @@ point where your needs stop.
     standard way to open a terminal on another machine.
 - **A terminal you are comfortable opening** on each machine. A terminal is a window where you type
   commands, and on a Mac the application is called Terminal.
-- **An account of your own on each machine.** Builder installs on the server in one of two shapes,
-  and the shape counts only the server's accounts. This release installs only the single-account
-  shape, which runs Builder on the server as one account, yours. Deck runs on the laptop as your
-  account there, whichever shape the server has. The three-account install comes in a later release.
-  It runs Builder on the server under two accounts of its own, separate from yours, and it needs
-  the server's administrator password to create them, and again whenever Builder's privileged half
-  is installed or updated. [One account vs. multiple accounts on the
+- **An account of your own on each machine.** Builder installs on the server in one of three
+  shapes, and the shape counts only the server's accounts. The single-account shape, the default,
+  runs Builder on the server as one account, yours. Deck runs on the laptop as your account there,
+  whichever shape the server has. The two-account install runs Builder on the server under one
+  account of its own, `agents`, and the three-account install under two, separate from yours. Both
+  need the server's administrator password to create those accounts, and again whenever Builder's
+  privileged half is installed or updated. [One account vs. multiple accounts on the
   server](accounts-on-the-server.md)
   explains the shapes and what the single-account one gives up.
 - **Claude Code, signed in to your Claude account.** Claude Code is the program that lets you talk
   with Claude, an AI model, in a terminal. Every Builder session is a conversation with Claude in a
-  terminal. On the three-account install, Builder's two accounts sign in to Claude as well as your
-  own, so check that your plan allows three sign-ins, or have a seat for each.
+  terminal. On the two-account install, `agents` signs in to Claude as well as you, and on the
+  three-account install Builder's two accounts do, so check that your plan allows two or three
+  sign-ins, or have a seat for each.
 - **A GitHub account, for the three-account install** and for any project you want reviewed. GitHub
   is a website that stores a project's files and their history. The GitHub section below says why
-  Builder uses it, and when the single-account install can start without one.
+  Builder uses it, and when the single-account and two-account installs can start without one.
 
-On the three-account install, Homebrew installs anything else Builder needs, and that list is the
-whole of it. Homebrew is a free program for the Mac that installs other programs. The single-account
-install's one-command route installs most of the rest itself — `git`, Python 3.11, Claude Code and,
-on a Mac, `tmux`, using `apt-get` on Linux and Homebrew on a Mac, bootstrapping Homebrew itself when
-an administrator is at the keyboard — and checks and names whatever it has no route to install: an
-account with no administrator rights and no Homebrew already there, and signing in to Claude Code,
-which stays something only you can do.
+On the two-account and three-account installs, Homebrew installs anything else Builder needs, and
+that list is the whole of it. Homebrew is a free program for the Mac that installs other programs.
+The single-account install's one-command route installs most of the rest itself — `git`, Python
+3.11, Claude Code and, on a Mac, `tmux` and `gnupg`, using `apt-get` on Linux and Homebrew on a Mac,
+bootstrapping Homebrew itself when an administrator is at the keyboard — and checks and names
+whatever it has no route to install: an account with no administrator rights and no Homebrew already
+there, and signing in to Claude Code, which stays something only you can do.
 
 The next two sections describe the machines as Builder is designed to use them, starting from one.
 This release needs both from the start, as listed above. The sections after them cover what you add
@@ -108,7 +109,7 @@ Reference Room, Builder's store of what a project holds to be true, which many s
 knowledge base. You also get projects, and you meet no pull request. The one-command server
 install pauses near the end to create the App that [Connecting GitHub](connecting-github.md) sets
 up; without a GitHub account ready, run it with `--no-github-app` and add one later without a
-reinstall.
+reinstall. The two-account install can start the same way.
 
 **What GitHub holds is review.** A change that someone should look at before it counts becomes a
 pull request. Two agents review it, a reviewer and a security reviewer, and checks run against it to
@@ -131,15 +132,17 @@ it.
 GitHub App is an identity on GitHub that belongs to a program instead of a person. One belongs to
 the Library, one belongs to the Bosun, which is the part of Builder that governs agents, and one,
 the approver, posts the review checks. The single-account install has no approver; its agents act
-through an App of their own, which [Connecting GitHub](connecting-github.md) creates. A fourth App,
+through an App of their own, which [Connecting GitHub](connecting-github.md) creates. The
+two-account install has no approver either, so its reviews post findings, called advice, rather
+than review checks. A fourth App,
 configured in `docs-merge-app.json`, is needed only if you let agents merge documentation, and no
 install step creates it yet.
 
 A separate identity buys two things.
 
 - **Work is attributed to whoever did it.** A pull request the Library merged says the Library
-  merged it, and on the three-account install, work an agent pushed is attributable to the agent and
-  not to you. On the single-account install, sessions push as the agents' App once GitHub is
+  merged it, and on the two-account and three-account installs, work an agent pushed is attributable
+  to the agent and not to you. On the single-account install, sessions push as the agents' App once GitHub is
   connected, so their pushes carry the App's name rather than yours.
 - **Each App holds its own narrow permissions.** That is what lets the Library merge into the
   knowledge repository, the repository that holds the Reference Room, without that permission

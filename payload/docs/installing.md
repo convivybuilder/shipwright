@@ -1,6 +1,6 @@
 # Installing Builder
 
-_Last checked against Builder 0.8.1, on 2026-11-27._
+_Last checked against Builder 0.8.2, on 2026-11-29._
 
 These pages install Builder's current release; the first public release was 0.6.0, and [the release
 notes](release-notes.md) say what each release changed. Builder ships from five public
@@ -25,7 +25,7 @@ Sign in to the machine that will run your sessions, as the account Builder will 
 curl -fsSL https://convivybuilder.org/install.sh | sh
 ```
 
-Builder needs `git`, Python 3.11, Claude Code and, on a Mac, `tmux`. The install installs what it
+Builder needs `git`, Python 3.11, Claude Code and, on a Mac, `tmux` and `gpg`. The install installs what it
 can of these, depending on your machine and account:
 
 | Your machine and account | What the install does |
@@ -33,9 +33,9 @@ can of these, depending on your machine and account:
 | Linux, an account that can use `sudo` | It installs `git`, Python 3.11, `curl` and `ca-certificates` with `apt-get`, asking for your password once. |
 | Linux, an account with no `sudo` | It stops and names what an administrator has to install. [Installing on Linux, without administrator access](install-linux-without-sudo.md) shows how to go on. |
 | Linux, signed in as root | It stops before changing anything. Sign in as the account Builder will run in and run it again. |
-| A Mac with Homebrew | It installs `git`, Python 3.11 and `tmux` with `brew`, as your own account. |
-| A Mac with no Homebrew, an administrator account | It runs Homebrew's own installer, which also brings Apple's Command Line Tools, then installs Python 3.11 and `tmux` with `brew`. Homebrew asks for your password and a confirmation at the terminal. With no terminal to ask at, as over `ssh` without `-t`, it stops and says to install Homebrew from https://brew.sh first. |
-| A Mac with no Homebrew, a standard account | It stops and names `git`, Python 3.11 and `tmux` and how to get each. |
+| A Mac with Homebrew | It installs `git`, Python 3.11, `tmux` and `gnupg`, which provides `gpg`, with `brew`, as your own account. |
+| A Mac with no Homebrew, an administrator account | It runs Homebrew's own installer, which also brings Apple's Command Line Tools, then installs Python 3.11, `tmux` and `gnupg` with `brew`. Homebrew asks for your password and a confirmation at the terminal. With no terminal to ask at, as over `ssh` without `-t`, it stops and says to install Homebrew from https://brew.sh first. |
+| A Mac with no Homebrew, a standard account | It stops and names `git`, Python 3.11, `tmux` and `gpg` and how to get each. |
 
 On any machine, if Claude Code is missing, the install installs it into your own account with
 Anthropic's script. Once the install finishes, run `claude` once to sign in; only you can do that.
@@ -95,10 +95,12 @@ separate account, so one account both writes a change and reviews it; that shape
 are called advice, in those words, because a coder can steer what the reviewer sees. It needs
 administrator rights and one of the server platforms [Supported setups](supported-setups.md) lists
 (Debian 12, Ubuntu 24.04 or macOS 26); the install checks both before changing anything and names
-what is missing. It then creates the `agents` account, the root-owned privileged half pinned to the
+what is missing. On Ubuntu 24.04 this release's two- and three-account installs stop partway, as
+[What does not work yet](install-status.md) says. It then creates the `agents` account, the root-owned privileged half pinned to the
 release's commits, and the backend, and running it again finishes or repairs the install exactly as
-the single-account shape does. This shape has not been rehearsed end to end on a real machine yet;
-[What does not work yet](install-status.md) says so.
+the single-account shape does. This shape's install has been rehearsed on Debian 12 and macOS 26
+test machines, but nobody has yet used it to write code; [What does not work
+yet](install-status.md) says more.
 
 `github-gate --shape two` prints and checks this shape's two rulesets on `main`: one that requires
 a pull request and the checks you name, and one that refuses every update except a pull request
@@ -120,8 +122,10 @@ To install the three-account shape instead, add `--shape three`. It needs the sa
 rights and supported platform, and the same closed home. It then creates the `agents` and
 `reviewers` accounts, the root-owned privileged half, and the backend, each as the account that
 step needs, and running it again finishes or repairs the install exactly as the single-account
-shape does. This shape has been rehearsed end to end on Debian 12 and macOS 26 test machines;
-[What does not work yet](install-status.md) lists what has not.
+shape does. This shape has been rehearsed end to end on Debian 12 and macOS 26 test machines. On
+Ubuntu 24.04 this release's three-account install stops partway, as it does for the two-account
+shape; [What does not work yet](install-status.md) says why and lists what else has not been
+rehearsed.
 
 ```
 curl -fsSL https://convivybuilder.org/install.sh | sh -s -- --shape three

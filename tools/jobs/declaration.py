@@ -122,6 +122,7 @@ class Schedule:
 class Restart:
     policy: str = "never"
     delay_seconds: int | None = None
+    prevent_exit_status: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -653,7 +654,7 @@ def parse(text: str, source: str = "<memory>") -> Job:
     restart_table = table.get("restart", {})
     if not isinstance(restart_table, dict):
         raise DeclarationError(source, "restart must be a table")
-    unknown_restart = set(restart_table) - {"policy", "delay-seconds"}
+    unknown_restart = set(restart_table) - {"policy", "delay-seconds", "prevent-exit-status"}
     if unknown_restart:
         raise DeclarationError(
             source, f"unknown restart field(s): {', '.join(sorted(unknown_restart))}"
@@ -675,6 +676,29 @@ def parse(text: str, source: str = "<memory>") -> Job:
         raise DeclarationError(
             source,
             "restart.delay-seconds has no meaning when restart.policy is never; "
+            "a reader would take it as evidence the job restarts",
+        )
+    prevent_exit_status = restart_table.get("prevent-exit-status", [])
+    if not isinstance(prevent_exit_status, list) or not all(
+        isinstance(code, int) and not isinstance(code, bool) for code in prevent_exit_status
+    ):
+        raise DeclarationError(
+            source, f"restart.prevent-exit-status must be a list of whole numbers, got {prevent_exit_status!r}"
+        )
+    for code in prevent_exit_status:
+        if not 1 <= code <= 255:
+            raise DeclarationError(
+                source,
+                f"restart.prevent-exit-status entries must be 1-255, got {code}",
+            )
+    if len(set(prevent_exit_status)) != len(prevent_exit_status):
+        raise DeclarationError(
+            source, "restart.prevent-exit-status names an exit code more than once"
+        )
+    if prevent_exit_status and policy == "never":
+        raise DeclarationError(
+            source,
+            "restart.prevent-exit-status has no meaning when restart.policy is never; "
             "a reader would take it as evidence the job restarts",
         )
 
@@ -840,7 +864,7 @@ def parse(text: str, source: str = "<memory>") -> Job:
         stdout=stdout,
         stderr=stderr,
         schedule=schedule,
-        restart=Restart(policy=policy, delay_seconds=delay),
+        restart=Restart(policy=policy, delay_seconds=delay, prevent_exit_status=tuple(prevent_exit_status)),
         directories=tuple(directories),
         prepare=tuple(prepare),
         stop_timeout_seconds=stop_timeout,

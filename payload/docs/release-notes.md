@@ -4,11 +4,133 @@ This page says what changed in each release of Builder, newest first, for anyone
 install it or move an existing install to a later release. [After the install](after-installing.md#moving-to-a-later-release)
 shows how to move.
 
+## 0.8.2, 2026-11-29
+
+**Update to this release if you run a two- or three-account install on 0.8.1.** It fixes the
+update that 0.8.1 broke on those shapes: the update rolled back, and the rollback itself could not
+finish. This is the release that 0.8.1's notes call "the next release."
+
+### Reviews
+
+- **A three-account install now places the review launcher's own Library credentials**, on install
+  and on update, so it can record each review there before posting it.
+- **A reviewer or security reviewer can no longer start a sub-agent of its own.** Review-launch now
+  denies the Agent tool outright, and records that the denial took effect.
+
+### Updating
+
+- **Updating a two- or three-account install no longer rolls back over write-better.** The
+  updater's last check compared write-better with the newest commit on write-better's own main,
+  rather than the commit the release names, so once that main moved on, every update rolled back.
+  It now checks the commit the release names.
+- **An install made with `--no-github-app` updates.** The updater's last check counted the Library's
+  person-save step as unfinished whenever no GitHub App was connected, and rolled the update back.
+  It now reports that step as not configured, which is what it is until you connect an App.
+- **A rollback that 0.8.1 left unfinished on a two- or three-account install can now finish.** Run
+  this release's `builder-update --rollback`, then update as usual. Before, the rollback failed the
+  same check as the update, its record stayed, and every later update refused.
+- **The updater no longer leaves the Library's deploy area writable by its group.** Where an
+  account's default umask lets its group write, as on Ubuntu 24.04, the steps the updater ran as
+  other accounts left that area group-writable, and the Library refused to start from it. The
+  updater now runs those steps with a umask that removes group write. This release still does not
+  install the two- and three-account shapes on Ubuntu 24.04; see the known limits below.
+- **`builder-update` runs for an account that installed its own Python 3.11**, as a Mac
+  account without administrator rights does when it follows the Mac install page. It used to look for
+  Python only at Homebrew's path and refuse when nothing was there.
+
+### Installing
+
+- **Every install route now provides `gpg`.** The one-command install on a Mac installs it, and
+  `gnupg` is now in the packages an administrator installs in [the Mac install
+  steps](install-mac.md), [the install checklist](install-checklist.md) and [the page for
+  installing on Linux without sudo](install-linux-without-sudo.md). Orient checks each commit it deploys with `gpg`, and on a clean Mac, or a
+  Linux machine set up by that page, the install stopped because `gpg` was missing.
+
+### Uninstalling
+
+- **On a Mac two- or three-account install, the uninstaller now removes the document service**, its
+  LaunchDaemon and its socket directory. Before, it reported that nothing was left behind while the
+  service was still loaded.
+- **The uninstaller removes the run register's socket file**, which it used to leave in the account's
+  home.
+- **The uninstaller runs for an account that installed its own Python 3.11**, as `builder-update`
+  now does.
+- **On a Mac two- or three-account install, the uninstaller now removes the `kb` and `ops` entries
+  from Claude Code's settings.** It used to report that `claude mcp remove` failed for both and
+  leave them in place.
+- **Every install shape's removal has been rehearsed**, and [Removing Builder](after-installing.md#removing-builder)
+  says when to run the uninstaller again with `--purge-homes`.
+
+### Merging on GitHub
+
+- **`agentctl review-status` no longer reports a pull request ready while a required check's
+  latest run is still unfinished or has not started.** It used to fall back to an older,
+  already-finished run of that check instead.
+- **`agentctl docs merge` now checks with the Library before merging a knowledge-document pull
+  request**, instead of merging it straight away.
+
+### Agents
+
+- **A dispatched agent is no longer told to use the Task tool to start another agent.** That tool
+  was never available to a dispatched run; the instructions it starts with no longer mention it.
+- **A new command, `agentctl switch-model`, switches which model a session runs on**, recording
+  the switch and refusing one your install does not allow.
+- **A run that times out waiting for its own library card no longer leaves its work item's lease
+  held.** Before, that lease stayed active and blocked anyone else from picking up the work item.
+- **A crew nested inside another crew no longer needs `--agents-dir` pointed at its own agent
+  personas by hand.** `agentctl` now finds them on its own.
+- **A crew's session can keep asking you questions on the Slate once its board is full.** The Slate
+  is the board of questions a session leaves for you, which Deck shows. When a board reached its
+  size limit, every new question was refused. Now the oldest questions you have already answered
+  move to an archive file beside the board, one at a time, until the new question fits. Open
+  questions are never moved.
+
+### Backend jobs
+
+- **On Linux, a two- or three-account install's Library service no longer restarts in a loop when
+  it refuses to start because its store's permissions are wrong.** That refusal needs an operator
+  to fix the permissions, so systemd now leaves the service stopped instead of restarting it every
+  30 seconds.
+
+### Releasing
+
+- **`tools/release` says how to start again when an old practice build is in the way.** When the
+  practice build on disk was made from different commits and the version is not published yet, its
+  refusal now prints the command that moves the old build aside.
+
+### Orient
+
+- **Orient no longer names Convivy's own site.** Its page headings, its footers and the message
+  shown when access is refused now read your install's name and address from `site.json` in
+  Orient's configuration directory. Without that file, Orient calls itself "Orient" and names no
+  address. 0.8.0 and 0.8.1 listed this as a known limit.
+- **You can set or clear an agent's model from its page in Orient**, and narrow that setting to one
+  project from the agents page, which now labels its controls.
+- **The policy page grants, lists and revokes extra directories an agent of a crew may read**,
+  including for a private crew's agent that has no model set.
+- **Orient shows a single review record** at `/engineering/reviews/<record id>`.
+- **Spending pages show a black-box crew's spending as one total**, and `/crews` and `/crews/runs`
+  no longer show its cost run by run.
+- **A project's page no longer lists a declined epic among its open epics.**
+
+### Known limits of this release
+
+- **The two- and three-account installs do not install on Ubuntu 24.04 in this release.** On
+  2026-11-29 a three-account install from this release's code on an Ubuntu 24.04 test machine
+  stopped at the step that sets up agent-platform's shared area, which only those two shapes run.
+  That step needs an interpreter named `python3.11`, and Ubuntu 24.04 ships Python 3.12 and no
+  `python3.11`. The single-account install has not been rehearsed on Ubuntu 24.04 in this release.
+  Debian 12 and macOS 26 are not affected. A later release fixes this. The partial install it left was removed by the uninstaller as usual: the
+  same rehearsal's dry run, real run and `--purge-homes` all exited 0, and nothing of Builder's
+  was left.
+
 ## 0.8.1, 2026-11-27
 
-**Update to this release if you run a three-account install.** On 0.8.0, every review on that
-install was refused, so no pull request could pass review. This release fixes it, and makes a few
-smaller changes.
+**Do not update a two- or three-account install to this release with `builder-update`.** The
+update rolls back, and the rollback cannot finish, which leaves every later update refused. The
+next release fixes both; Known limits, below, says more. A fresh install of 0.8.1 does not
+run the update, so it is not affected. This release fixes the refused reviews of a three-account
+install on 0.8.0.
 
 ### Reviews
 
@@ -50,8 +172,15 @@ smaller changes.
 
 ### Known limits of this release
 
-- **Nobody has yet updated a real install from 0.8.0 to 0.8.1.** The update's new step, which
-  records the approver's account, has run only in automated tests.
+- **Updating a two- or three-account install to 0.8.1 rolls back.** Updating a published 0.8.0
+  two-account install to 0.8.1 on Debian 12, on 2026-11-29, rolled back at the updater's last
+  check. That check compares write-better with the newest commit on write-better's own main, which
+  has moved past the commit 0.8.1 names. On an install made with `--no-github-app`, the same
+  check also counts the Library's person-save step as unfinished. A single-account install is not
+  affected.
+- **That rollback cannot finish.** 0.8.1's rollback runs the same check against the release it
+  puts back, and fails it the same way, so the update's record stays and every later update
+  refuses. Run the next release's `builder-update --rollback` to finish it, then update.
 - **Orient's pages still name Convivy's own site**, in their headings and in the message shown when
   access is refused, as they did in 0.8.0. The text is wrong for your install, but nothing works
   differently because of it.

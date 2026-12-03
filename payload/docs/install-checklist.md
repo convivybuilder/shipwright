@@ -22,7 +22,7 @@ later, on this machine. It saves nothing anywhere else, and nothing checks it bu
 
 <ul class="checklist">
 <li><label><input type="checkbox" id="ck-mac-prepare"> If you administer the Mac yourself, prepare it before cloning anything: skip signing in to iCloud, turn off the screen lock, and turn on automatic login. <a href="install-mac.md#preparing-a-mac">Preparing a Mac</a></label></li>
-<li><label><input type="checkbox" id="ck-mac-admin"> Have the Mac's administrator set it up once: install Command Line Tools and tmux, give the account a passphrase used nowhere else, then turn on Remote Login and Screen Sharing and confirm who can reach them. <a href="install-mac.md#what-the-macs-administrator-does-once">What the Mac's administrator does once</a></label></li>
+<li><label><input type="checkbox" id="ck-mac-admin"> Have the Mac's administrator set it up once: install Command Line Tools, tmux and gnupg, give the account a passphrase used nowhere else, then turn on Remote Login and Screen Sharing and confirm who can reach them. <a href="install-mac.md#what-the-macs-administrator-does-once">What the Mac's administrator does once</a></label></li>
 <li><label><input type="checkbox" id="ck-mac-owner"> As the account's owner, log in at the desktop, install Claude Code, <code>uv</code> and Python 3.11, and sign in to Claude Code. <a href="install-mac.md#what-the-accounts-owner-does">What the account's owner does</a></label></li>
 </ul>
 

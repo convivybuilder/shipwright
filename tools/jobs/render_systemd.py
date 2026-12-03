@@ -149,6 +149,11 @@ def _service_body(job: Job, directory: accounts.Directory) -> list[str]:
         lines.append("Restart=on-failure")
     if job.restart.delay_seconds is not None:
         lines.append(f"RestartSec={job.restart.delay_seconds}")
+    if job.restart.prevent_exit_status:
+        lines.append(
+            "RestartPreventExitStatus="
+            + " ".join(str(code) for code in job.restart.prevent_exit_status)
+        )
     if job.stop_timeout_seconds is not None:
         lines.append(f"TimeoutStopSec={job.stop_timeout_seconds}")
 

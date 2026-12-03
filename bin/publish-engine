@@ -190,11 +190,18 @@ HAND_WRITTEN["write-better"] = ("style-guide.md",)
 # THE CONTENT SCAN'S PATTERNS ARE THE PURITY CHECKER'S, SELECTED BY LABEL, so
 # a pattern fixed there is fixed here. A label missing from the checker is a
 # refusal rather than a smaller scan: a relabel there must not silently drop a
-# category here. The checker's internal-id, company-domain, repository-reference
-# and crew-name categories are left out, because they describe the payload's
-# vocabulary rather than a person, a machine or a credential. Its person's-name
-# pattern and its launchd label are in, since a person and a machine are what
-# this scan exists to keep out (security review, round 1).
+# category here. The checker's internal-id, repository-reference and crew-name
+# categories are left out, because they describe the payload's vocabulary
+# rather than a person, a machine or a credential. Its person's-name pattern and
+# its launchd label are in, since a person and a machine are what this scan
+# exists to keep out (security review, round 1).
+#
+# THE COMPANY-DOMAIN CATEGORIES WERE LEFT OUT TOO, AND 0.8.0 SHIPPED THROUGH
+# THE GAP. Builder 0.8.0's agent-platform export printed Convivy's team-site
+# address at every session start and its Orient export rendered it on every
+# page, both on an adopter's own install, and this scan could not see either.
+# A Convivy domain names a service an adopter cannot reach, so `CONVIVY` is
+# applied to every engine export as the checker applies it to the payload.
 PERSON = ("a person's name",)
 HOME = (
     "a macOS home directory path",
@@ -225,6 +232,10 @@ MACHINE = (
     "an install prefix specific to this machine",
     "a Windows UNC network path",
     "a launchd label outside the product's namespace",
+)
+CONVIVY = (
+    "a Convivy service domain",
+    "a Convivy workspace on a third-party service",
 )
 
 EMAIL = "an email address"
@@ -451,7 +462,7 @@ def content_patterns() -> list[tuple[re.Pattern[str], str]]:
     by_label: dict[str, list[re.Pattern[str]]] = {}
     for entry in checker.FORBIDDEN:
         by_label.setdefault(entry[1], []).append(entry[0])
-    wanted = PERSON + HOME + CREDENTIAL + MACHINE
+    wanted = PERSON + HOME + CREDENTIAL + MACHINE + CONVIVY
     missing = [label for label in wanted if label not in by_label]
     if missing:
         raise Refused(

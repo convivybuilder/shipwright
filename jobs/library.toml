@@ -192,6 +192,18 @@ prepare = [
     { run = ["/bin/sh", "-c", "\"$0\" mint_credential.py --file clients --name deck --out \"$1\" || { echo \"builder: could not create Deck's credential at $1. If the line above says 'deck' already has a credential, the Library holds one whose file is gone, so Deck cannot present it. To replace it, run this and then run the install or update again: cd \\\"$PWD\\\" && LIBRARY_CLIENT_TOKENS=\\\"$LIBRARY_CLIENT_TOKENS\\\" \\\"$0\\\" mint_credential.py --file clients --name deck --out \\\"$1\\\" --replace\" >&2; exit 1; }", "{deploy}/library/.venv/bin/python", "{home}/.orient-control/deck-library-token"], creates = "{home}/.orient-control/deck-library-token" },
     { run = ["{deploy}/library/.venv/bin/python", "mint_credential.py", "--file", "agents", "--name", "agent-platform-registry-reader", "--grants", "registry.read", "--out", "{home}/.orient-control/agent-platform-registry-reader-token"], creates = "{home}/.orient-control/agent-platform-registry-reader-token" },
     { run = ["{deploy}/library/.venv/bin/python", "mint_credential.py", "--file", "agents", "--name", "agent-platform-registry-writer", "--kind", "registrar", "--out", "{home}/.orient-control/agent-platform-registry-writer-token"], creates = "{home}/.orient-control/agent-platform-registry-writer-token" },
+    # THE ROOT-RUN REVIEW LAUNCHER NEEDS ITS OWN CREDENTIAL TOO, TO WRITE EACH
+    # REVIEW TO THE LIBRARY BEFORE IT POSTS. `libexec/review-launch` runs as
+    # root on the three-account shape and presents this one, never
+    # `agentctl review-post`'s own `agent-platform-token` above, which
+    # reaches the Library as a crew's own session rather than as the
+    # root-run launcher. Named for the launcher itself, so a later
+    # `--revoke` of it is unambiguous and separate from revoking
+    # review-post's own token. `bin/deliver-library-credentials` copies it
+    # to `/opt/builder/etc/review-record-token`, for every repository that
+    # is not a private crew's; a private crew's own narrower credential is
+    # minted separately, per crew, by that same tool.
+    { run = ["{deploy}/library/.venv/bin/python", "mint_credential.py", "--file", "agents", "--name", "review-launch-record-writer", "--kind", "agent", "--products", "*", "--grants", "review_record.create", "--out", "{home}/.orient-control/review-launch-record-writer-token"], creates = "{home}/.orient-control/review-launch-record-writer-token" },
     # THE ROSTER AND THE PROFILES HAVE TO BE IN THE DATABASE BEFORE ANY AGENT
     # CAN BE DISPATCHED. knowledge-ctx asks the Library for an agent's bundle,
     # and an empty roster answers `'reviewer' is not on the roster` for every
@@ -330,3 +342,9 @@ at-load = true
 [restart]
 policy = "always"
 delay-seconds = 30
+# serve.sh exits 78 (EX_CONFIG) when it refuses to start because the store's
+# permissions are wrong, such as a group-readable mode on the Library store
+# (a 2026-11-29 Debian two-account install hit exactly this). That refusal
+# needs an operator, not a restart, so systemd must not loop on it the way it
+# loops on every other exit under policy = "always".
+prevent-exit-status = [78]

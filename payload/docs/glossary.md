@@ -107,8 +107,8 @@ and merged, and it keeps a copy of your work off your own disk.
 
 **GitHub App** — An identity on GitHub that belongs to a program instead of a person, with narrow
 permissions of its own. Builder acts on GitHub through three GitHub Apps you create on your own
-account, one for the Library, one for the Bosun, and the approver. The single-account install has no
-approver, and its agents act through an App of their own instead.
+account, one for the Library, one for the Bosun, and the approver. The single-account and
+two-account installs have no approver, and their agents act through an App of their own instead.
 [What you need](what-you-need.md#the-three-apps) explains them.
 
 **Homebrew** — A free program for the Mac that installs other programs from one typed command.
@@ -255,8 +255,7 @@ application is called Terminal. In a path typed there, `~` stands for your accou
 
 **three-account install** — The install shape that runs Builder as `agents` and its reviews as
 `reviewers`, with the administrator password, so a merge waits on review checks no agent can post.
-This release installs the single-account and two-account shapes; the three-account install comes
-in a later release.
+[Installing](installing.md) gives its one command.
 
 **tmux** — A background program that keeps terminal sessions running after you close the window, so
 you can leave a session working and come back to it.
@@ -264,9 +263,10 @@ you can leave a session working and come back to it.
 **two-account install** — The install shape that runs Builder as `agents`, with reviews also running
 as `agents` rather than a separate account, so the account that writes a change is the same one that
 reviews it, and its findings are called advice rather than a review check. The merge rule it relies
-on, which would refuse every update to `main` except a pull request the operator merges, comes in a
-later release; meanwhile the operator merges each pull request from another device, through
-GitHub's own web page.
+on refuses every update to `main` except a pull request the operator merges.
+`github-gate --shape two` prints and checks that rule, but the install does not yet point at it, so
+until it does the operator merges each pull request from another device, through GitHub's own web
+page.
 
 **vault** — One of the Library's three parts, which are the Reference Room, the Chart House and the
 Archives. Each holds a different kind of thing under its own rules.

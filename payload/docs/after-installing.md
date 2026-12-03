@@ -448,8 +448,8 @@ in `~/.local/state/orient.log`, because it starts while the Library is still sta
 This covers the single-account install this page describes. `bin/uninstall-builder` also removes
 the two- and three-account shapes, each detected from what `install-privileged` recorded; those two
 need `sudo`, since each stops the agents account's own system-scope jobs and removes the root-owned
-tree and the accounts themselves. A three-account rehearsal found four defects in it, since fixed;
-a two-account removal has not yet been rehearsed on real hardware.
+tree and the accounts themselves. [What does not work yet](install-status.md#updating-and-removing)
+says where the uninstaller has been run.
 
 ```
 python3 ~/src/shipwright/bin/uninstall-builder --dry-run
@@ -463,9 +463,21 @@ sudo python3 ~/src/shipwright/bin/uninstall-builder --dry-run
 sudo python3 ~/src/shipwright/bin/uninstall-builder
 ```
 
+On those two shapes the first run stops short of the accounts whose homes still hold something,
+names those homes, and leaves `/opt/builder` so a second run can finish. Once you have kept
+anything you want from them, run it again with `--purge-homes` to delete the homes with their
+accounts:
+
+```
+sudo python3 ~/src/shipwright/bin/uninstall-builder --purge-homes
+```
+
 Every line above runs under whatever `python3` is first on `PATH`. On a Mac that is Apple's own,
-older than the Python 3.11 a job declaration needs to read; this reexecs itself under Homebrew's
-`python3.11` before that matters, or refuses, naming what to install, when neither is new enough.
+older than the Python 3.11 a job declaration needs to read. Without `sudo`, this reexecs itself
+under the account's own Python 3.11 or later found on `PATH` (Homebrew's `python3.11`, or one
+installed with `uv python install 3.11`) before that matters. Under `sudo`, it reexecs under
+Homebrew's `python3.11` specifically, since root never searches `PATH` for an interpreter. Either
+way, it refuses, naming what to install, when nothing new enough is found.
 
 The first line of each pair lists what it would remove and changes nothing. The second stops and
 removes Builder's background jobs, the deploy areas under `~/.local/deploy`, the linked commands
@@ -479,7 +491,9 @@ It asks before removing the Library's store and your backups, since they hold yo
 queue, the Library's own copy of what it has indexed, and every backup `builder-backup` has taken.
 Answer no, or pass `--keep-data`, to keep them without being asked. Neither your crews under
 `~/builder`, your knowledge repository, the steward's charter, nor the operator config under
-`~/.config/convivy` are touched; they are yours, not the install's.
+`~/.config/convivy` are touched; they are yours, not the install's. The clones under `~/src`
+stay as well, since the uninstaller runs from one of them; delete them yourself once it finishes.
+So does Claude Code in your own account, whether you installed it or the installer did.
 
 ## Next
 
